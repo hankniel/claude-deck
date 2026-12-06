@@ -48,6 +48,10 @@ fn main() -> glib::ExitCode {
         .build();
 
     app.connect_startup(|app| {
+        // crisper text on fractional scales (4K at 150 %): glyph metrics snap to the pixel grid
+        if let Some(st) = gtk::Settings::default() {
+            st.set_gtk_hint_font_metrics(true);
+        }
         let provider = gtk::CssProvider::new();
         provider.load_from_string(widgets::CSS);
         if let Some(display) = gdk::Display::default() {
@@ -164,10 +168,18 @@ fn snapshot_if_requested(d: &Rc<deck::Deck>) {
                 d.select(deck::Sel::Canvas);
                 d.canvas.open_changes(std::path::Path::new(&m[8..]), "repo");
             }
+            m if m.starts_with("atlas:") => {
+                // atlas:<dir>[#<session id>]
+                let (dir, sid) = m[6..].split_once('#').map(|(a, b)| (a, Some(b.to_string()))).unwrap_or((&m[6..], None));
+                d.select(deck::Sel::Canvas);
+                d.canvas.open_atlas(std::path::Path::new(dir), sid);
+                d.wb.set_panel_shown(false);
+            }
             m if m.starts_with("canvas") => {
                 d.select(deck::Sel::Canvas);
                 if let Some((sid, name)) = m.strip_prefix("canvas:").and_then(|r| r.split_once('/')) {
                     d.canvas.open_screen(sid, name, true);
+                    d.wb.set_panel_shown(false); // the screen gets the whole editor area
                 }
             }
             "claude" => {

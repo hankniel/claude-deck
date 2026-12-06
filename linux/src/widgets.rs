@@ -193,6 +193,46 @@ vte-terminal { padding: 8px 4px 4px 14px; }
 .osd-tools { background-color: alpha(@window_bg_color, 0.92); border-radius: 8px; box-shadow: 0 1px 4px alpha(black, 0.18); }
 .osd-tools button { min-height: 28px; min-width: 30px; }
 .osd-title { padding: 5px 10px; border-radius: 8px; background-color: alpha(@window_bg_color, 0.92); box-shadow: 0 1px 4px alpha(black, 0.14); }
+.minimap { border-radius: 10px; }
+.board-stat { padding: 10px 14px; border-radius: 12px; border: 1px solid alpha(currentColor, 0.1); background-color: alpha(currentColor, 0.03); }
+.board-stat.good .board-stat-n { color: @success_color; }
+.board-stat.warn { border-color: alpha(@warning_color, 0.5); background-color: alpha(@warning_color, 0.08); }
+.board-stat.warn .board-stat-n { color: @warning_color; }
+.board-stat-n { font-size: 22px; font-weight: 700; }
+.board-stat-cap { font-size: 12px; opacity: 0.65; }
+.board-h { font-size: 11px; font-weight: 700; letter-spacing: 1px; opacity: 0.7; margin-top: 4px; }
+.board-h.warning { opacity: 1; }
+.board-sub { font-size: 12px; opacity: 0.6; margin-top: 6px; }
+.board-side { padding: 12px; border-radius: 14px; background-color: alpha(currentColor, 0.025); border: 1px solid alpha(currentColor, 0.08); }
+.board-pct { font-size: 12px; opacity: 0.7; }
+.deck-card { border-radius: 14px; padding: 14px 16px; }
+.needs-card { border-radius: 10px; border: 1px solid alpha(@warning_color, 0.45); background-color: alpha(@warning_color, 0.07); }
+.task-row { padding: 2px 4px; border-radius: 8px; }
+.task-row.row-doing { background-color: alpha(@accent_color, 0.07); }
+button.task-pill.task-state { min-height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; min-width: 78px; }
+.task-pill.task-todo { background-color: alpha(currentColor, 0.06); }
+.task-pill.task-doing { background-color: alpha(@accent_color, 0.18); color: @accent_color; }
+.task-pill.task-done { background-color: alpha(@success_color, 0.16); color: @success_color; }
+.task-pill.task-blocked { background-color: alpha(@error_color, 0.16); color: @error_color; }
+.insp-scroll { background-color: @window_bg_color; box-shadow: inset 1px 0 alpha(currentColor, 0.12); }
+.insp { padding: 12px 14px 18px 14px; }
+.insp-kind { font-size: 10px; font-weight: 700; letter-spacing: 1px; padding: 1px 6px; border-radius: 5px; border: 1px solid alpha(currentColor, 0.2); opacity: 0.75; }
+.insp-close { min-height: 22px; min-width: 22px; padding: 0; }
+.insp-title { font-family: monospace; font-weight: 700; font-size: 15px; margin-top: 2px; }
+.insp-sub { font-size: 12px; opacity: 0.65; }
+.insp-h { font-size: 10px; font-weight: 700; letter-spacing: 1px; opacity: 0.6; margin-top: 10px; }
+.insp-note { font-size: 12.5px; opacity: 0.8; }
+.insp-warn { font-size: 12.5px; padding: 7px 10px; border-radius: 8px; background-color: alpha(@warning_color, 0.14); border: 1px solid alpha(@warning_color, 0.4); }
+.insp-facts { margin-top: 6px; font-size: 12.5px; }
+.insp-key { opacity: 0.6; }
+.insp-stat { padding: 6px 9px; border-radius: 9px; border: 1px solid alpha(currentColor, 0.12); background-color: alpha(currentColor, 0.03); }
+.insp-stat-n { font-size: 18px; font-weight: 700; }
+.insp-stat-cap { font-size: 11px; opacity: 0.6; }
+.insp-chip { font-family: monospace; font-size: 11.5px; min-height: 22px; padding: 1px 9px; border-radius: 999px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.14); box-shadow: none; }
+.insp-chip:hover { border-color: @accent_color; }
+.insp-chip.inert { opacity: 0.8; }
+.insp-code { font-family: monospace; font-size: 12px; padding: 8px 10px; border-radius: 8px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); }
+.insp-btn { min-height: 26px; padding: 2px 10px; }
 .sev { font-size: 0.75em; font-weight: 700; padding: 1px 8px; border-radius: 999px; min-width: 52px; }
 .sev-high { background-color: alpha(#e5484d, 0.16); color: #d13a3f; }
 .sev-medium { background-color: alpha(#f0902e, 0.18); color: #c26a10; }

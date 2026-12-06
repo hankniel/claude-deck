@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "atlas": {
+      "command": "claude-deck",
+      "args": ["mcp"]
+    }
+  }
+}

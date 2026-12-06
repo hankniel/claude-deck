@@ -3,12 +3,14 @@
 //! Tables can be dragged; positions are kept beside the screen file.
 
 use super::draw::{self, set, Rgb, BOLD, MONO, SMALL, SMALL_BOLD};
+use super::inspector::{Chip, Inspect, Section};
 use super::view::{Model, Reaction};
 use crate::widgets::hex;
 use claude_deck::canvas::dbml::{Card, Erd};
 use claude_deck::canvas::layout::{self, Dir, LNode, Opts, Rect};
 use gtk::{cairo, gdk};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 const HEAD: f64 = 36.0;
@@ -33,6 +35,10 @@ pub struct ErdModel {
     save_to: Option<PathBuf>,
     meas: gtk::Label,
     org: (f64, f64),
+    /// Sticky selection (click): a table, a column, or a join path between two tables.
+    selected: Option<usize>,
+    sel_col: Option<(usize, usize)>,
+    join: Option<(usize, usize, Vec<usize>)>,
 }
 
 fn default_header(dark: bool) -> Rgb {
@@ -53,6 +59,9 @@ impl ErdModel {
             save_to,
             meas,
             org: (0.0, 0.0),
+            selected: None,
+            sel_col: None,
+            join: None,
         };
         m.size_cards();
         if !m.load_positions() {
@@ -315,7 +324,50 @@ impl ErdModel {
             .unwrap_or_else(|| default_header(dark))
     }
 
+    /// Tables and refs of the sticky selection, if any.
+    fn sticky(&self) -> Option<(HashSet<usize>, HashSet<usize>)> {
+        if let Some((a, _, path)) = &self.join {
+            return Some((self.erd.join_tables(*a, path).into_iter().collect(), path.iter().copied().collect()));
+        }
+        if let Some(col) = self.sel_col {
+            let refs: HashSet<usize> = (0..self.erd.refs.len()).filter(|&k| self.erd.refs[k].from == col || self.erd.refs[k].to == col).collect();
+            let mut tables: HashSet<usize> = refs.iter().flat_map(|&k| [self.erd.refs[k].from.0, self.erd.refs[k].to.0]).collect();
+            tables.insert(col.0);
+            return Some((tables, refs));
+        }
+        let t = self.selected?;
+        let refs: HashSet<usize> = (0..self.erd.refs.len()).filter(|&k| self.erd.refs[k].from.0 == t || self.erd.refs[k].to.0 == t).collect();
+        let mut tables: HashSet<usize> = self.erd.neighbours(t).into_iter().collect();
+        tables.insert(t);
+        Some((tables, refs))
+    }
+
+    fn clear(&mut self) {
+        self.selected = None;
+        self.sel_col = None;
+        self.join = None;
+    }
+
+    /// Content point (as the view sees it) at the middle of table t.
+    fn table_center(&self, t: usize) -> (f64, f64) {
+        let (x0, y0) = self.origin();
+        let r = self.rects[t];
+        (r.cx() - x0, r.cy() - y0)
+    }
+
+    fn start_join(&mut self, a: usize, b: usize) {
+        self.sel_col = None;
+        self.selected = Some(a);
+        self.join = self.erd.join_path(a, b).map(|p| (a, b, p));
+        if self.join.is_none() {
+            self.selected = Some(b);
+        }
+    }
+
     fn involved(&self, k: usize) -> bool {
+        if let Some((_, refs)) = self.sticky() {
+            return refs.contains(&k);
+        }
         let r = &self.erd.refs[k];
         if self.hover_ref == Some(k) {
             return true;
@@ -341,7 +393,8 @@ impl Model for ErdModel {
         let t = draw::theme();
         let (x0, y0) = self.origin();
         cr.translate(-x0, -y0);
-        let focus = self.hover.is_some() || self.hover_ref.is_some();
+        let sticky = self.sticky();
+        let focus = sticky.is_some() || self.hover.is_some() || self.hover_ref.is_some();
 
         for (g, grp) in self.erd.groups.iter().enumerate() {
             let Some(r) = self.group_rect(g) else { continue };
@@ -361,9 +414,9 @@ impl Model for ErdModel {
         for k in 0..self.erd.refs.len() {
             let (a, b, o, i) = self.anchors(k);
             let hot = self.involved(k);
-            let alpha = if focus && !hot { 0.22 } else { 1.0 };
+            let alpha = if focus && !hot { if sticky.is_some() { 0.1 } else { 0.22 } } else { 1.0 };
             set(cr, if hot { t.accent } else { t.edge }, alpha);
-            cr.set_line_width(if hot { 2.0 } else { 1.4 });
+            cr.set_line_width(if hot && self.join.is_some() { 2.8 } else if hot { 2.0 } else { 1.4 });
             draw::s_curve(cr, a, b, o, i);
             let _ = cr.stroke();
             let r = &self.erd.refs[k];
@@ -402,7 +455,10 @@ impl Model for ErdModel {
             .collect();
         for (i, tb) in self.erd.tables.iter().enumerate() {
             let r = self.rects[i];
-            let on = !focus || self.hover == Some(Item::Table(i)) || lit_tables.contains(&i);
+            let on = match &sticky {
+                Some((tables, _)) => tables.contains(&i),
+                None => !focus || self.hover == Some(Item::Table(i)) || lit_tables.contains(&i),
+            };
             cr.push_group();
             set(cr, (0.0, 0.0, 0.0), if t.dark { 0.35 } else { 0.09 });
             draw::rounded(cr, r.x, r.y + 3.0, r.w, r.h, 8.0);
@@ -459,13 +515,14 @@ impl Model for ErdModel {
                 let ty_ink = if self.erd.is_enum(&col.ty) { hex(0x8A70C8) } else { t.muted };
                 draw::text(cr, w, &col.ty, r.right() - 12.0, y + 7.0, MONO, ty_ink, 1.0, 1.0, Some(r.w * 0.42));
             }
+            let picked = self.selected == Some(i) || self.join.as_ref().is_some_and(|j| j.0 == i || j.1 == i);
             let hovered = self.hover == Some(Item::Table(i));
-            set(cr, if hovered { t.accent } else { t.border }, 1.0);
-            cr.set_line_width(if hovered { 1.6 } else { 1.0 });
+            set(cr, if hovered || picked { t.accent } else { t.border }, 1.0);
+            cr.set_line_width(if picked { 2.4 } else if hovered { 1.6 } else { 1.0 });
             draw::rounded(cr, r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0, 8.0);
             let _ = cr.stroke();
             let _ = cr.pop_group_to_source();
-            let _ = cr.paint_with_alpha(if on { 1.0 } else { 0.4 });
+            let _ = cr.paint_with_alpha(if on { 1.0 } else if sticky.is_some() { 0.22 } else { 0.4 });
         }
     }
 
@@ -589,7 +646,197 @@ impl Model for ErdModel {
         }
     }
 
-    fn click(&mut self, _p: (f64, f64), _n: i32, _mods: gdk::ModifierType) -> Reaction {
-        Reaction::None
+    fn click(&mut self, p: (f64, f64), _n: i32, mods: gdk::ModifierType) -> Reaction {
+        let p = self.local(p);
+        match self.hit(p) {
+            Some((Item::Table(t), row)) => {
+                let anchor = self.join.as_ref().map(|j| j.0).or(self.selected).or(self.sel_col.map(|c| c.0));
+                if mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                    if let Some(a) = anchor.filter(|&a| a != t) {
+                        self.start_join(a, t);
+                        return Reaction::Redraw;
+                    }
+                }
+                let on_ref = row.filter(|&c| self.erd.refs.iter().any(|r| r.from == (t, c) || r.to == (t, c)));
+                match on_ref {
+                    Some(c) if self.sel_col != Some((t, c)) => {
+                        self.clear();
+                        self.sel_col = Some((t, c));
+                    }
+                    _ if self.selected == Some(t) && self.join.is_none() && self.sel_col.is_none() => self.clear(),
+                    _ => {
+                        self.clear();
+                        self.selected = Some(t);
+                    }
+                }
+            }
+            Some((Item::Enum(_), _)) => {}
+            None => self.clear(),
+        }
+        Reaction::Redraw
+    }
+
+    fn act(&mut self, action: &str) -> Reaction {
+        let (verb, arg) = action.split_once(':').unwrap_or((action, ""));
+        let num = |s: &str| s.parse::<usize>().ok();
+        match verb {
+            "clear" => {
+                self.clear();
+                Reaction::Redraw
+            }
+            "select" => match num(arg).filter(|&t| t < self.erd.tables.len()) {
+                Some(t) => {
+                    self.clear();
+                    self.selected = Some(t);
+                    let (x, y) = self.table_center(t);
+                    Reaction::Center(x, y)
+                }
+                None => Reaction::None,
+            },
+            "col" => {
+                let mut it = arg.split(':').filter_map(num);
+                match (it.next(), it.next()) {
+                    (Some(t), Some(c)) if t < self.erd.tables.len() && c < self.erd.tables[t].columns.len() => {
+                        self.clear();
+                        self.sel_col = Some((t, c));
+                        let (x, y) = self.table_center(t);
+                        Reaction::Center(x, y)
+                    }
+                    _ => Reaction::None,
+                }
+            }
+            "ask" => {
+                let e = &self.erd;
+                if let Some((a, b, path)) = &self.join {
+                    let sql = e.join_sql(*a, path).replace('\n', " ");
+                    return Reaction::Ask(format!("About joining {} to {} ({sql}): ", e.tables[*a].name, e.tables[*b].name));
+                }
+                if let Some((t, c)) = self.sel_col {
+                    return Reaction::Ask(format!("About column {}.{}: ", e.tables[t].name, e.tables[t].columns[c].name));
+                }
+                match self.selected {
+                    Some(t) => Reaction::Ask(format!("About table {}: ", e.tables[t].name)),
+                    None => Reaction::None,
+                }
+            }
+            "join" => {
+                let from = self.selected.or(self.sel_col.map(|c| c.0));
+                match (from, num(arg)) {
+                    (Some(a), Some(b)) if b < self.erd.tables.len() && a != b => {
+                        self.start_join(a, b);
+                        Reaction::Redraw
+                    }
+                    _ => Reaction::None,
+                }
+            }
+            _ => Reaction::None,
+        }
+    }
+
+    fn inspect(&self) -> Option<Inspect> {
+        let e = &self.erd;
+        let tname = |t: usize| e.tables[t].name.clone();
+        let cname = |(t, c): (usize, usize)| format!("{}.{}", e.tables[t].name, e.tables[t].columns[c].name);
+        // relations seen from table `at`: "its column  card→card  other table.column"
+        let rel_chips = |refs: Vec<usize>, at: usize| -> Vec<Chip> {
+            refs.into_iter()
+                .map(|k| {
+                    let r = &e.refs[k];
+                    let (here, there) = if r.from.0 == at { (r.from, r.to) } else { (r.to, r.from) };
+                    let card = |c: Card| if c == Card::Many { "∞" } else { "1" };
+                    let (ch, ct) = if here == r.from { (r.from_card, r.to_card) } else { (r.to_card, r.from_card) };
+                    Chip::new(
+                        format!("{} {}→{} {}", e.tables[here.0].columns[here.1].name, card(ch), card(ct), cname(there)),
+                        format!("col:{}:{}", there.0, there.1),
+                    )
+                })
+                .collect()
+        };
+        if let Some((a, b, path)) = &self.join {
+            let tables = e.join_tables(*a, path);
+            let fan = e.join_fan_out(*a, path);
+            let mut sections = vec![Section::Code("SQL".into(), e.join_sql(*a, path))];
+            if !fan.is_empty() {
+                let names: Vec<String> = fan.iter().map(|&t| tname(t)).collect();
+                sections.push(Section::Warn(format!(
+                    "Fan-out: joining into {} gives one row per {} row. Aggregate before summing values from the tables before it.",
+                    names.join(", "),
+                    names.last().cloned().unwrap_or_default()
+                )));
+            }
+            sections.push(Section::Chips("Tables on the path".into(), tables.iter().map(|&t| Chip::new(tname(t), format!("select:{t}"))).collect()));
+            sections.push(Section::Actions(vec![Chip::new("Ask Claude about this join", "ask")]));
+            return Some(Inspect {
+                kind: "join path".into(),
+                title: format!("{} → {}", tname(*a), tname(*b)),
+                subtitle: format!("{} join{} · shortest path over the relations", path.len(), if path.len() == 1 { "" } else { "s" }),
+                sections,
+            });
+        }
+        if let Some((t, c)) = self.sel_col {
+            let col = &e.tables[t].columns[c];
+            let mut facts = vec![("Type".to_string(), col.ty.clone())];
+            let mut flags = vec![];
+            if col.pk {
+                flags.push("primary key");
+            }
+            if col.unique {
+                flags.push("unique");
+            }
+            if col.not_null {
+                flags.push("not null");
+            }
+            if col.increment {
+                flags.push("increment");
+            }
+            if !flags.is_empty() {
+                facts.push(("Constraints".into(), flags.join(", ")));
+            }
+            if let Some(d) = &col.default {
+                facts.push(("Default".into(), d.clone()));
+            }
+            let mut sections = vec![Section::Facts(facts)];
+            if let Some(n) = &col.note {
+                sections.push(Section::Note(n.clone()));
+            }
+            if let Some(en) = e.enums.iter().find(|en| e.is_enum(&col.ty) && (en.name == col.ty || en.name.rsplit('.').next() == Some(col.ty.as_str()))) {
+                sections.push(Section::Chips("Enum values".into(), en.values.iter().map(|v| Chip::new(v.clone(), "")).collect()));
+            }
+            let refs: Vec<usize> = (0..e.refs.len()).filter(|&k| e.refs[k].from == (t, c) || e.refs[k].to == (t, c)).collect();
+            sections.push(Section::Chips("Relations".into(), rel_chips(refs, t)));
+            sections.push(Section::Actions(vec![Chip::new("Ask Claude", "ask"), Chip::new(format!("Table {}", tname(t)), format!("select:{t}"))]));
+            return Some(Inspect { kind: "column".into(), title: cname((t, c)), subtitle: String::new(), sections });
+        }
+        let t = self.selected?;
+        let tb = &e.tables[t];
+        let pks: Vec<String> = tb.columns.iter().filter(|c| c.pk).map(|c| c.name.clone()).collect();
+        let mut facts = vec![("Columns".to_string(), tb.columns.len().to_string())];
+        if !pks.is_empty() {
+            facts.push(("Primary key".into(), pks.join(", ")));
+        }
+        if let Some(g) = tb.group {
+            facts.push(("Group".into(), e.groups[g].name.clone()));
+        }
+        let mut sections = vec![];
+        if let Some(n) = &tb.note {
+            sections.push(Section::Note(n.clone()));
+        }
+        sections.push(Section::Facts(facts));
+        let refs: Vec<usize> = (0..e.refs.len()).filter(|&k| e.refs[k].from.0 == t || e.refs[k].to.0 == t).collect();
+        if !refs.is_empty() {
+            let from_here: Vec<Chip> = rel_chips(refs, t);
+            sections.push(Section::Chips(format!("Relations ({})", from_here.len()), from_here));
+        }
+        let reach: Vec<Chip> = (0..e.tables.len())
+            .filter(|&o| o != t && e.join_path(t, o).is_some())
+            .map(|o| Chip::new(tname(o), format!("join:{o}")))
+            .collect();
+        if !reach.is_empty() {
+            sections.push(Section::Chips("Find the JOIN path to".into(), reach));
+        }
+        sections.push(Section::Code("Query".into(), format!("SELECT *\nFROM {}\nLIMIT 100", tb.name)));
+        sections.push(Section::Note("Tip: Shift+click another table to join to it.".into()));
+        sections.push(Section::Actions(vec![Chip::new("Ask Claude about this table", "ask")]));
+        Some(Inspect { kind: "table".into(), title: tb.name.clone(), subtitle: String::new(), sections })
     }
 }

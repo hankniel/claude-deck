@@ -1,8 +1,9 @@
 //! Interactive flowchart: collapsible groups, lineage highlight on click, search, links.
 
 use super::draw::{self, set, Font, SMALL, SMALL_BOLD};
+use super::inspector::{Chip, Inspect, Section};
 use super::view::{ease, Model, Reaction};
-use claude_deck::canvas::flow::{EdgeKind, Flow, Shape};
+use claude_deck::canvas::flow::{EdgeKind, Flow, Kind, Shape};
 use claude_deck::canvas::layout::{self, LNode, Layout, Opts, Rect};
 use gtk::{cairo, gdk};
 use std::collections::{HashMap, HashSet};
@@ -29,6 +30,26 @@ pub struct FlowModel {
     dim_from: f64,
     dim_to: f64,
     dim_at: Option<Instant>,
+    /// A business flow being stepped through: (flow, current step).
+    trace: Option<(usize, usize)>,
+    /// Start of the marching-ants animation on traced links.
+    born: Instant,
+    /// Nodes whose file the agent just read (false) or changed (true).
+    busy: HashMap<usize, (Instant, bool)>,
+}
+
+const BUSY_MS: f64 = 9000.0;
+
+/// The file part of a `click` link ("app/x.py:12" → "app/x.py"); None for URLs.
+fn link_file(link: &str) -> Option<&str> {
+    if link.starts_with("http://") || link.starts_with("https://") {
+        return None;
+    }
+    let p = match link.rsplit_once(':') {
+        Some((p, l)) if !l.is_empty() && l.chars().all(|c| c.is_ascii_digit()) => p,
+        _ => link,
+    };
+    Some(p.trim_start_matches("./")).filter(|p| !p.is_empty())
 }
 
 const MOVE_MS: f64 = 300.0;
@@ -135,6 +156,108 @@ fn mini_shape(cr: &cairo::Context, shape: Shape, cx: f64, cy: f64, s: f64) {
     }
 }
 
+/// Tile colour of an architecture kind.
+fn component_color(k: Kind) -> draw::Rgb {
+    crate::widgets::hex(match k {
+        Kind::Generic => 0x6E8FB5,
+        Kind::Service => 0x2A9D8F,
+        Kind::Gateway => 0x3E7BD6,
+        Kind::Ui => 0x5B8DEF,
+        Kind::User => 0x8A8F9E,
+        Kind::Job => 0xE0912F,
+        Kind::Db => 0x8E6CC9,
+        Kind::Cache => 0xE5484D,
+        Kind::Queue => 0xD9A23A,
+        Kind::Storage => 0x6E8FB5,
+        Kind::Model => 0xD97757,
+        Kind::External => 0x7A8590,
+    })
+}
+
+/// A small line icon for an architecture kind, centred on (cx, cy), about s wide. Strokes.
+fn component_icon(cr: &cairo::Context, k: Kind, cx: f64, cy: f64, s: f64) {
+    let h = s / 2.0;
+    match k {
+        Kind::Service | Kind::Generic => mini_shape(cr, Shape::Hexagon, cx, cy, s),
+        Kind::Db => mini_shape(cr, Shape::Cylinder, cx, cy, s),
+        Kind::Gateway => {
+            // ⇄
+            cr.move_to(cx - h, cy - 3.0);
+            cr.line_to(cx + h, cy - 3.0);
+            cr.move_to(cx + h - 3.5, cy - 6.5);
+            cr.line_to(cx + h, cy - 3.0);
+            cr.line_to(cx + h - 3.5, cy + 0.5);
+            cr.move_to(cx + h, cy + 3.5);
+            cr.line_to(cx - h, cy + 3.5);
+            cr.move_to(cx - h + 3.5, cy + 0.0);
+            cr.line_to(cx - h, cy + 3.5);
+            cr.line_to(cx - h + 3.5, cy + 7.0);
+        }
+        Kind::Ui => {
+            draw::rounded(cr, cx - h, cy - h * 0.8, s, s * 0.8 * 1.0, 2.0);
+            cr.move_to(cx - h, cy - h * 0.8 + 4.0);
+            cr.line_to(cx + h, cy - h * 0.8 + 4.0);
+        }
+        Kind::User => {
+            cr.new_sub_path();
+            cr.arc(cx, cy - h * 0.35, h * 0.42, 0.0, 2.0 * PI);
+            cr.move_to(cx - h * 0.85, cy + h);
+            cr.curve_to(cx - h * 0.85, cy + h * 0.15, cx + h * 0.85, cy + h * 0.15, cx + h * 0.85, cy + h);
+        }
+        Kind::Job => {
+            cr.new_sub_path();
+            cr.arc(cx, cy, h * 0.8, -PI * 0.35, PI * 1.45);
+            let (ex, ey) = (cx + h * 0.8 * (-PI * 0.35f64).cos(), cy + h * 0.8 * (-PI * 0.35f64).sin());
+            cr.move_to(ex - 4.0, ey - 1.0);
+            cr.line_to(ex, ey);
+            cr.line_to(ex + 0.5, ey + 4.0);
+        }
+        Kind::Cache => {
+            cr.move_to(cx + 1.5, cy - h);
+            cr.line_to(cx - h * 0.6, cy + 1.0);
+            cr.line_to(cx + h * 0.15, cy + 1.0);
+            cr.line_to(cx - 1.5, cy + h);
+            cr.line_to(cx + h * 0.6, cy - 1.0);
+            cr.line_to(cx - h * 0.15, cy - 1.0);
+            cr.close_path();
+        }
+        Kind::Queue => {
+            for k in [-1.0, 0.0, 1.0] {
+                draw::rounded(cr, cx - h, cy + k * 4.5 - 1.5, s, 3.0, 1.0);
+            }
+        }
+        Kind::Storage => {
+            cr.move_to(cx - h, cy - h * 0.6);
+            cr.line_to(cx - h * 0.7, cy + h * 0.8);
+            cr.line_to(cx + h * 0.7, cy + h * 0.8);
+            cr.line_to(cx + h, cy - h * 0.6);
+            cr.close_path();
+            cr.move_to(cx - h, cy - h * 0.6);
+            cr.line_to(cx + h, cy - h * 0.6);
+        }
+        Kind::Model => {
+            // four-point spark
+            cr.move_to(cx, cy - h);
+            cr.curve_to(cx + 1.0, cy - 2.0, cx + 2.0, cy - 1.0, cx + h, cy);
+            cr.curve_to(cx + 2.0, cy + 1.0, cx + 1.0, cy + 2.0, cx, cy + h);
+            cr.curve_to(cx - 1.0, cy + 2.0, cx - 2.0, cy + 1.0, cx - h, cy);
+            cr.curve_to(cx - 2.0, cy - 1.0, cx - 1.0, cy - 2.0, cx, cy - h);
+        }
+        Kind::External => {
+            cr.new_sub_path();
+            cr.arc(cx, cy, h, 0.0, 2.0 * PI);
+            cr.save().ok();
+            cr.translate(cx, cy);
+            cr.scale(h * 0.45, h);
+            cr.new_sub_path();
+            cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * PI);
+            cr.restore().ok();
+            cr.move_to(cx - h, cy);
+            cr.line_to(cx + h, cy);
+        }
+    }
+}
+
 impl FlowModel {
     pub fn new(flow: Flow) -> FlowModel {
         let collapsed = (0..flow.nodes.len()).map(|i| flow.starts_collapsed(i)).collect();
@@ -155,6 +278,9 @@ impl FlowModel {
             dim_from: 1.0,
             dim_to: 1.0,
             dim_at: None,
+            trace: None,
+            born: Instant::now(),
+            busy: HashMap::new(),
         };
         m.measure();
         m.relayout();
@@ -210,16 +336,60 @@ impl FlowModel {
     }
 
     fn select(&mut self, sel: Option<usize>) {
-        let was = self.selected.is_some();
+        let was = self.selected.is_some() || self.trace.is_some();
+        self.trace = None;
         self.selected = sel;
         if sel.is_some() {
             self.recompute_lit();
         }
-        if was != sel.is_some() {
+        self.fade_to(sel.is_some(), was);
+    }
+
+    fn fade_to(&mut self, on: bool, was: bool) {
+        if was != on {
             self.dim_from = self.dim_level();
-            self.dim_to = if sel.is_some() { DIM } else { 1.0 };
+            self.dim_to = if on { DIM } else { 1.0 };
             self.dim_at = Some(Instant::now());
         }
+    }
+
+    /// Step through business flow f from its first step.
+    fn start_trace(&mut self, f: usize) {
+        let was = self.selected.is_some() || self.trace.is_some();
+        self.selected = None;
+        self.trace = Some((f, 0));
+        // reveal every step: open the groups its nodes sit in
+        let ids: Vec<usize> = self.flow.flow_edges(f).into_iter().flatten().flat_map(|k| [self.flow.edges[k].from, self.flow.edges[k].to]).collect();
+        let mut changed = false;
+        for i in ids {
+            let mut p = self.flow.nodes[i].parent;
+            while let Some(g) = p {
+                if self.collapsed[g] {
+                    self.collapsed[g] = false;
+                    changed = true;
+                }
+                p = self.flow.nodes[g].parent;
+            }
+        }
+        if changed {
+            self.relayout();
+        }
+        self.recompute_lit();
+        self.fade_to(true, was);
+        self.born = Instant::now();
+    }
+
+    /// Centre of what the trace's current step links, for the camera.
+    fn step_center(&self) -> Option<(f64, f64)> {
+        let (f, s) = self.trace?;
+        let k = self.flow.flow_edges(f).get(s).copied().flatten()?;
+        let e = &self.flow.edges[k];
+        let (a, b) = (self.lay.rects[self.visible_rep(e.from)]?, self.lay.rects[self.visible_rep(e.to)]?);
+        Some(((a.cx() + b.cx()) / 2.0, (a.cy() + b.cy()) / 2.0))
+    }
+
+    fn title_of(&self, i: usize) -> String {
+        split_label(&self.flow.nodes[i].label).0
     }
 
     fn hidden_count(&self, g: usize) -> usize {
@@ -339,6 +509,16 @@ impl FlowModel {
     }
 
     fn recompute_lit(&mut self) {
+        if let Some((f, _)) = self.trace {
+            self.lit_nodes.clear();
+            self.lit_edges.clear();
+            for k in self.flow.flow_edges(f).into_iter().flatten() {
+                self.lit_edges.insert(k);
+                self.lit_nodes.insert(self.visible_rep(self.flow.edges[k].from));
+                self.lit_nodes.insert(self.visible_rep(self.flow.edges[k].to));
+            }
+            return;
+        }
         let Some(sel) = self.selected else { return };
         self.lit_nodes.clear();
         self.lit_edges.clear();
@@ -410,7 +590,24 @@ impl FlowModel {
 
 impl Model for FlowModel {
     fn animating(&self) -> bool {
-        self.moving() || self.dim_at.is_some_and(|at| ease(at, FADE_MS) < 1.0)
+        self.moving()
+            || self.dim_at.is_some_and(|at| ease(at, FADE_MS) < 1.0)
+            || self.trace.is_some()
+            || self.busy.values().any(|(at, _)| at.elapsed().as_secs_f64() * 1000.0 < BUSY_MS)
+    }
+
+    fn activity(&mut self, acts: &[claude_deck::canvas::store::Activity]) -> bool {
+        let mut hit = false;
+        for a in acts {
+            for (i, n) in self.flow.nodes.iter().enumerate() {
+                let Some(f) = n.link.as_deref().and_then(link_file) else { continue };
+                if a.path == f || a.path.ends_with(&format!("/{f}")) || f.ends_with(&a.path) {
+                    self.busy.insert(i, (Instant::now(), a.writes()));
+                    hit = true;
+                }
+            }
+        }
+        hit
     }
 
     fn size(&self) -> (f64, f64) {
@@ -419,7 +616,15 @@ impl Model for FlowModel {
 
     fn draw(&self, cr: &cairo::Context, w: &gtk::DrawingArea) {
         let t = draw::theme();
-        let sel = self.selected.is_some();
+        let sel = self.selected.is_some() || self.trace.is_some();
+        // traced flow: edge → step number, and how far it has got
+        let steps: HashMap<usize, usize> = match self.trace {
+            Some((f, _)) => self.flow.flow_edges(f).into_iter().enumerate().filter_map(|(n, k)| k.map(|k| (k, n))).collect(),
+            None => HashMap::new(),
+        };
+        let at_step = self.trace.map(|t| t.1).unwrap_or(0);
+        let ants = self.born.elapsed().as_secs_f64() * 22.0;
+        let mut step_marks: Vec<((f64, f64), usize, bool)> = vec![];
         let level = self.dim_level();
         let dim = |lit: bool| if lit { 1.0 } else { level };
         let moving = self.moving();
@@ -511,13 +716,18 @@ impl Model for FlowModel {
             }
             let lit = ks.iter().any(|k| self.lit_edges.contains(k));
             let shown_lit = lit && sel;
+            let step = ks.iter().filter_map(|k| steps.get(k)).min().copied();
+            let done = step.is_some_and(|n| n <= at_step);
             let hot = self.hover.is_some_and(|h| h == *from || h == *to);
             let alpha = dim(lit);
             ports.push((a, alpha));
             ports.push((b, alpha));
-            set(cr, if shown_lit || hot { t.accent } else { t.edge }, alpha);
+            let ink = if step.is_some() && !done { t.muted } else if shown_lit || hot { t.accent } else { t.edge };
+            set(cr, ink, alpha);
             let thick = ks.iter().any(|k| self.flow.edges[*k].kind == EdgeKind::Thick);
-            cr.set_line_width(if thick {
+            cr.set_line_width(if done {
+                2.8
+            } else if thick {
                 2.8
             } else if shown_lit {
                 2.2
@@ -526,8 +736,10 @@ impl Model for FlowModel {
             } else {
                 1.25
             });
-            if ks.iter().all(|k| self.flow.edges[*k].kind == EdgeKind::Dotted) {
-                cr.set_dash(&[3.0, 4.0], 0.0);
+            if done {
+                cr.set_dash(&[7.0, 5.0], -ants);
+            } else if ks.iter().all(|k| self.flow.is_async(*k)) {
+                cr.set_dash(&[5.0, 4.0], 0.0);
             }
             // the curve leaves and enters along the flow axis
             let axis = |p: (f64, f64), r: &Rect, d: f64| -> (f64, f64) {
@@ -566,8 +778,12 @@ impl Model for FlowModel {
                 1 | 2 => texts.join(" · "),
                 _ => format!("{} links", ks.len()),
             };
+            if let Some(n) = step {
+                step_marks.push((mid, n, done));
+            }
             if !text.is_empty() {
-                labels.push((text, mid, alpha, shown_lit));
+                let at = if step.is_some() { (mid.0, mid.1 + 16.0) } else { mid };
+                labels.push((text, at, alpha, shown_lit));
             }
         }
         for (text, mid, alpha, lit) in labels {
@@ -575,6 +791,17 @@ impl Model for FlowModel {
             draw::badge(cr, w, &text, mid.0, mid.1, SMALL, if lit { t.accent } else { t.muted }, t.card, if lit { t.accent } else { t.border });
             let _ = cr.pop_group_to_source();
             let _ = cr.paint_with_alpha(alpha);
+        }
+        for (mid, n, done) in step_marks {
+            cr.new_path();
+            cr.arc(mid.0, mid.1, 10.0, 0.0, 2.0 * PI);
+            set(cr, if done { t.accent } else { t.card }, 1.0);
+            let _ = cr.fill_preserve();
+            set(cr, if done { t.accent } else { t.border }, 1.0);
+            cr.set_line_width(1.2);
+            let _ = cr.stroke();
+            let ink = if done { (1.0, 1.0, 1.0) } else { t.muted };
+            draw::text(cr, w, &(n + 1).to_string(), mid.0, mid.1 - 8.0, SMALL_BOLD, ink, 1.0, 0.5, None);
         }
 
         // cards
@@ -585,7 +812,10 @@ impl Model for FlowModel {
             }
             let lit = self.lit_nodes.contains(&i);
             let st = self.flow.style_of(i);
-            let kc = st.fill.as_deref().and_then(draw::parse_color).unwrap_or_else(|| kind_color(n.shape));
+            let kind = self.flow.kind_of(i);
+            let kc = st.fill.as_deref().and_then(draw::parse_color).unwrap_or_else(|| {
+                if kind == Kind::Generic { kind_color(n.shape) } else { component_color(kind) }
+            });
             let stroke = st.stroke.as_deref().and_then(draw::parse_color);
             let hot = self.hover == Some(i);
             let selected = self.selected == Some(i);
@@ -620,6 +850,12 @@ impl Model for FlowModel {
             draw::rounded(cr, r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0, 9.0);
             let _ = cr.stroke();
             cr.set_dash(&[], 0.0);
+            if kind != Kind::Generic {
+                // a coloured edge on the left says what kind of thing this is
+                set(cr, kc, 0.9);
+                draw::rounded(cr, r.x + 1.0, r.y + 9.0, 3.0, r.h - 18.0, 1.5);
+                let _ = cr.fill();
+            }
 
             // icon tile with the node's shape
             let (tx, ty) = (r.x + PAD, r.cy() - TILE / 2.0);
@@ -636,6 +872,9 @@ impl Model for FlowModel {
                 let _ = cr.fill();
                 set(cr, kc, 1.0);
                 draw::rounded(cr, tx + 7.0, ty + 7.0, 13.0, 10.0, 1.5);
+                let _ = cr.stroke();
+            } else if kind != Kind::Generic && !matches!(n.shape, Shape::Diamond | Shape::Circle) {
+                component_icon(cr, kind, tx + TILE / 2.0, ty + TILE / 2.0, 14.0);
                 let _ = cr.stroke();
             } else {
                 mini_shape(cr, n.shape, tx + TILE / 2.0, ty + TILE / 2.0, 14.0);
@@ -672,6 +911,27 @@ impl Model for FlowModel {
             }
             let _ = cr.pop_group_to_source();
             let _ = cr.paint_with_alpha(dim(lit));
+        }
+
+        // the agent is reading / changing the code behind these cards
+        for (&i, &(at, writes)) in &self.busy {
+            let el = at.elapsed().as_secs_f64();
+            if el * 1000.0 >= BUSY_MS {
+                continue;
+            }
+            let Some(r) = self.shown_rect(self.visible_rep(i)) else { continue };
+            let fade = 1.0 - el * 1000.0 / BUSY_MS;
+            let pulse = 0.55 + 0.45 * (el * 5.0).sin().abs();
+            let c = if writes { t.accent } else { t.blue };
+            set(cr, c, fade * pulse);
+            cr.set_line_width(3.0);
+            draw::rounded(cr, r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0, 12.0);
+            let _ = cr.stroke();
+            let tag = if writes { "✎ Claude is editing" } else { "Claude is reading" };
+            cr.push_group();
+            draw::badge(cr, w, tag, r.x + 62.0, r.y - 12.0, Font { scale: 0.72, ..SMALL_BOLD }, (1.0, 1.0, 1.0), c, c);
+            let _ = cr.pop_group_to_source();
+            let _ = cr.paint_with_alpha(fade);
         }
 
         // port dots on top of the card borders
@@ -741,7 +1001,7 @@ impl Model for FlowModel {
                 Reaction::Redraw
             }
             None => {
-                if self.selected.is_some() || !self.matches.is_empty() {
+                if self.selected.is_some() || self.trace.is_some() || !self.matches.is_empty() {
                     self.matches.clear();
                     self.select(None);
                     return Reaction::Redraw;
@@ -749,5 +1009,164 @@ impl Model for FlowModel {
                 Reaction::None
             }
         }
+    }
+
+    fn act(&mut self, action: &str) -> Reaction {
+        let (verb, arg) = action.split_once(':').unwrap_or((action, ""));
+        let num = arg.parse::<usize>().ok();
+        let center = |m: &Self, i: usize| m.lay.rects.get(i).copied().flatten().map(|r| Reaction::Center(r.cx(), r.cy())).unwrap_or(Reaction::Redraw);
+        match verb {
+            "clear" => {
+                self.select(None);
+                Reaction::Redraw
+            }
+            "select" => match num.filter(|&i| i < self.flow.nodes.len()) {
+                Some(i) => {
+                    let rep = self.visible_rep(i);
+                    self.select(Some(rep));
+                    center(self, rep)
+                }
+                None => Reaction::None,
+            },
+            "flow" => match num.filter(|&f| f < self.flow.flows.len()) {
+                Some(f) => {
+                    self.start_trace(f);
+                    self.step_center().map(|(x, y)| Reaction::Center(x, y)).unwrap_or(Reaction::Redraw)
+                }
+                None => Reaction::None,
+            },
+            "step" => {
+                let Some((f, s)) = self.trace else { return Reaction::None };
+                let n = self.flow.flows[f].steps.len();
+                let to = match arg {
+                    "next" => (s + 1).min(n.saturating_sub(1)),
+                    "prev" => s.saturating_sub(1),
+                    _ => num.unwrap_or(s).min(n.saturating_sub(1)),
+                };
+                self.trace = Some((f, to));
+                self.step_center().map(|(x, y)| Reaction::Center(x, y)).unwrap_or(Reaction::Redraw)
+            }
+            "ask" => match num.filter(|&i| i < self.flow.nodes.len()) {
+                Some(i) => {
+                    let n = &self.flow.nodes[i];
+                    let link = n.link.as_deref().map(|l| format!(" ({l})")).unwrap_or_default();
+                    Reaction::Ask(format!("About “{}”{link}: ", self.title_of(i)))
+                }
+                None => Reaction::None,
+            },
+            "open" => {
+                let Some(link) = num.and_then(|i| self.flow.nodes.get(i)).and_then(|n| n.link.clone()) else { return Reaction::None };
+                match link.rsplit_once(':') {
+                    Some((p, l)) if !l.is_empty() && l.chars().all(|c| c.is_ascii_digit()) && !link.starts_with("http") => Reaction::Open(p.to_string(), l.parse().ok()),
+                    _ => Reaction::Open(link, None),
+                }
+            }
+            _ => Reaction::None,
+        }
+    }
+
+    fn inspect(&self) -> Option<Inspect> {
+        if let Some((f, at)) = self.trace {
+            let fl = &self.flow.flows[f];
+            let edges = self.flow.flow_edges(f);
+            let chips: Vec<Chip> = fl
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(n, (a, b))| {
+                    let name = |id: &str| self.flow.index(id).map(|i| self.title_of(i)).unwrap_or_else(|| id.to_string());
+                    let label = edges[n].map(|k| self.flow.edges[k].label.clone()).filter(|l| !l.is_empty()).map(|l| format!("  · {l}")).unwrap_or_default();
+                    let mark = if n == at { "▶ " } else if n < at { "✓ " } else { "" };
+                    Chip::new(format!("{mark}{}  {} → {}{label}", n + 1, name(a), name(b)), format!("step:{n}"))
+                })
+                .collect();
+            let mut sections = vec![Section::Chips("Steps".into(), chips)];
+            let missing = edges.iter().filter(|e| e.is_none()).count();
+            if missing > 0 {
+                sections.push(Section::Warn(format!("{missing} step{} not drawn as a link in this diagram.", if missing == 1 { " is" } else { "s are" })));
+            }
+            sections.push(Section::Actions(vec![Chip::new("← Back", "step:prev"), Chip::new("Next step →", "step:next"), Chip::new("Close", "clear")]));
+            return Some(Inspect { kind: "flow".into(), title: fl.name.clone(), subtitle: format!("step {} of {}", at + 1, fl.steps.len()), sections });
+        }
+        let i = self.selected?;
+        let n = &self.flow.nodes[i];
+        if n.group {
+            let kids: Vec<Chip> = (0..self.flow.nodes.len())
+                .filter(|&c| self.flow.nodes[c].parent == Some(i))
+                .map(|c| Chip::new(self.title_of(c), format!("select:{c}")))
+                .collect();
+            return Some(Inspect { kind: "group".into(), title: n.label.clone(), subtitle: String::new(), sections: vec![Section::Chips(format!("Inside ({})", kids.len()), kids)] });
+        }
+        let (title, sub) = split_label(&n.label);
+        let kind = self.flow.kind_of(i);
+        let mut facts = vec![];
+        if kind != Kind::Generic {
+            facts.push(("Kind".to_string(), kind.name().to_string()));
+        }
+        if let Some(p) = n.parent {
+            facts.push(("In".into(), self.flow.nodes[p].label.clone()));
+        }
+        if let Some(l) = &n.link {
+            facts.push(("Code".into(), l.clone()));
+        }
+        // reach over the real (unfolded) edges
+        let reach = |forward: bool| {
+            let mut seen = HashSet::new();
+            let mut stack = vec![i];
+            while let Some(x) = stack.pop() {
+                for e in &self.flow.edges {
+                    let (a, b) = if forward { (e.from, e.to) } else { (e.to, e.from) };
+                    if a == x && b != i && seen.insert(b) {
+                        stack.push(b);
+                    }
+                }
+            }
+            seen.len()
+        };
+        let flows: Vec<Chip> = (0..self.flow.flows.len())
+            .filter(|&f| self.flow.flow_edges(f).into_iter().flatten().any(|k| self.flow.edges[k].from == i || self.flow.edges[k].to == i))
+            .map(|f| Chip::new(format!("▶ {}", self.flow.flows[f].name), format!("flow:{f}")))
+            .collect();
+        let mut sections = vec![];
+        if !facts.is_empty() {
+            sections.push(Section::Facts(facts));
+        }
+        sections.push(Section::Stats(vec![
+            (reach(false).to_string(), "depend on it".into()),
+            (reach(true).to_string(), "it depends on".into()),
+            (flows.len().to_string(), "flows through".into()),
+        ]));
+        let link_chips = |incoming: bool| -> Vec<Chip> {
+            self.flow
+                .edges
+                .iter()
+                .filter(|e| if incoming { e.to == i } else { e.from == i })
+                .map(|e| {
+                    let o = if incoming { e.from } else { e.to };
+                    let lbl = if e.label.is_empty() { String::new() } else { format!("  · {}", e.label) };
+                    Chip::new(format!("{}{lbl}", self.title_of(o)), format!("select:{o}"))
+                })
+                .collect()
+        };
+        let ins = link_chips(true);
+        if !ins.is_empty() {
+            sections.push(Section::Chips(format!("Receives from ({})", ins.len()), ins));
+        }
+        let outs = link_chips(false);
+        if !outs.is_empty() {
+            sections.push(Section::Chips(format!("Calls / sends to ({})", outs.len()), outs));
+        }
+        if !flows.is_empty() {
+            sections.push(Section::Chips("Flows through it".into(), flows));
+        }
+        if let Some(t) = &n.tip {
+            sections.push(Section::Note(t.clone()));
+        }
+        let mut acts = vec![Chip::new("Ask Claude about this", format!("ask:{i}"))];
+        if n.link.is_some() {
+            acts.push(Chip::new("Open code", format!("open:{i}")));
+        }
+        sections.push(Section::Actions(acts));
+        Some(Inspect { kind: if kind == Kind::Generic { "node".into() } else { kind.name().into() }, title, subtitle: sub, sections })
     }
 }

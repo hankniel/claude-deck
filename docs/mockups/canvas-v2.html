@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>CC Deck · Canvas v2 — proposed UX</title>
+<style>
+:root{--bg:#0d0f14;--panel:#13161e;--panel2:#191d27;--line:#242a37;--text:#d9dde8;--mut:#878ea3;--acc:#6ea8ff;--add:#3ccf8e;--warn:#f5a524;--mono:"JetBrains Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-rows:44px 1fr;background:var(--bg);color:var(--text);font:13px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:#3b4357}button.on{background:#1d3150;border-color:var(--acc);color:#d6e7ff}
+.mut{color:var(--mut)}.mono{font-family:var(--mono)}
+header{display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tabs{display:flex;gap:2px;background:#0f1218;border:1px solid var(--line);border-radius:9px;padding:3px}
+.tabs button{border:0;background:transparent;padding:5px 14px;border-radius:6px}
+.tabs button.on{background:#232a3a;color:#fff}
+.grow{flex:1}
+.search{display:flex;align-items:center;gap:8px;width:300px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:#0f1218;color:var(--mut)}
+.search input{flex:1;background:transparent;border:0;outline:0;color:var(--text);font:inherit}
+kbd{font:11px var(--mono);border:1px solid #3a4256;border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--mut)}
+main{display:grid;grid-template-columns:230px 1fr 330px;min-height:0}
+#outline{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:12px}
+#insp{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px}
+h4{margin:14px 0 6px;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);font-weight:700}
+h4:first-child{margin-top:0}
+.oi{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.oi:hover{background:#1a1f2b}.oi.on{background:#1d3150}
+.oi .sw{width:9px;height:9px;border-radius:3px;flex:none}
+.oi .n{margin-left:auto;color:var(--mut);font-size:11px}
+.oi.sub{padding-left:22px}
+#stage{position:relative;overflow:hidden;background:radial-gradient(circle at 1px 1px,#1a1f2b 1px,transparent 0) 0 0/24px 24px;cursor:grab}
+#stage.drag{cursor:grabbing}
+#stage svg{width:100%;height:100%;display:block}
+.hud{position:absolute;display:flex;gap:6px;align-items:center}
+.hud.tl{left:14px;top:12px}.hud.br{right:14px;bottom:14px}.hud.bl{left:14px;bottom:14px}.hud.tr{right:14px;top:12px}
+.glass{background:#141821e6;border:1px solid var(--line);border-radius:10px;padding:6px 10px;backdrop-filter:blur(8px)}
+.zbtn{width:30px;height:30px;padding:0;display:grid;place-items:center}
+#mini{width:180px;height:110px;padding:0;overflow:hidden}
+#mini svg{width:100%;height:100%}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line);background:#141821;padding:4px 10px;font-size:12px}
+.seg button:last-child{border-right:0}.seg button.on{background:#1d3150}
+/* graph */
+.n{cursor:pointer;transition:opacity .25s}
+.n.fade{opacity:.13}.e.fade{opacity:.07}.e{transition:opacity .25s}
+.card{fill:#161a24;stroke:#2b3242;stroke-width:1.2}
+.n:hover .card{stroke:#46506a}
+.n.sel .card{stroke:var(--acc);stroke-width:2.2;filter:drop-shadow(0 0 10px #6ea8ff55)}
+.n.hit .card{stroke:var(--warn);stroke-width:2}
+.t1{fill:var(--text);font-weight:650;font-size:13.5px}
+.t2{fill:var(--mut);font-size:11px;font-family:var(--mono)}
+.t3{fill:#6f778c;font-size:10.5px}
+.lane{fill:#ffffff04;stroke:#ffffff10;stroke-dasharray:4 4}
+.lanet{fill:#6f778c;font-size:11px;font-weight:700;letter-spacing:.08em}
+.grp{stroke-width:1.2}
+.ed{fill:none;stroke:#4a5470;stroke-width:1.6}
+.ed.async{stroke-dasharray:6 5}
+.ed.hot{stroke:var(--acc);stroke-width:2.4}
+.ed.anim{stroke-dasharray:7 6;animation:fl .9s linear infinite}
+@keyframes fl{to{stroke-dashoffset:-13}}
+.elab rect{fill:#10131a;stroke:#2c3344}.elab text{fill:var(--mut);font:10.5px var(--mono)}
+.step circle{fill:var(--acc)}.step text{fill:#0b0d12;font-weight:800;font-size:11px}
+.col text{font:11.5px var(--mono)}
+.col .cn{fill:#c9cfdd}.col .ct{fill:#6f778c}
+.col.hl rect{fill:#1d3150}.col.hl .cn{fill:#fff}
+.col:hover rect{fill:#1b2130}
+.colrow{fill:transparent}
+/* inspector */
+.ih{display:flex;gap:8px;align-items:center}
+.kind{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.iname{font:700 16px var(--mono);margin:6px 0 2px;word-break:break-all}
+.box{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#10131a;margin-bottom:6px}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:4px 8px;font-size:12.5px}
+.kv div:nth-child(odd){color:var(--mut)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:#10131a;font:12px var(--mono);cursor:pointer;margin:2px 4px 2px 0}
+.chip:hover{border-color:var(--acc)}
+.chip i{width:7px;height:7px;border-radius:2px;display:inline-block}
+pre.sql{margin:0;font:12px/1.55 var(--mono);white-space:pre-wrap;color:#cfd6e6}
+pre.sql b{color:#c79bff;font-weight:500}
+.tip{font-size:12px;color:var(--mut);border-left:2px solid var(--acc);padding:4px 10px;margin:10px 0}
+.impact{display:flex;gap:6px;flex-wrap:wrap}
+.impact div{flex:1;min-width:70px;border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:#10131a}
+.impact b{display:block;font-size:18px}
+.legend{display:flex;gap:14px;font-size:11.5px;color:var(--mut);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:none}
+</style>
+</head>
+<body>
+<header>
+  <b style="font-size:14px">Canvas</b><span class="mut">· proposed v2 · dữ liệu mẫu</span>
+  <div class="tabs" id="tabs">
+    <button data-tab="arch" class="on">◇ Architecture</button>
+    <button data-tab="lin">⇶ Data lineage</button>
+    <button data-tab="erd">▦ Database (ERD)</button>
+  </div>
+  <div class="grow"></div>
+  <div class="search">⌕ <input id="q" placeholder="Tìm node, bảng, cột…"><kbd>Ctrl K</kbd></div>
+</header>
+<main>
+  <aside id="outline"></aside>
+  <section id="stage">
+    <svg id="svg"></svg>
+    <div class="hud tl" id="hudtl"></div>
+    <div class="hud tr" id="hudtr"></div>
+    <div class="hud bl glass" id="legend"></div>
+    <div class="hud br">
+      <div class="glass" id="mini"></div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button class="zbtn" id="zin" title="Phóng to">+</button>
+        <button class="zbtn" id="zout" title="Thu nhỏ">−</button>
+        <button class="zbtn" id="zfit" title="Vừa khung (F)">⤢</button>
+      </div>
+    </div>
+  </section>
+  <aside id="insp"></aside>
+</main>
+<script>
+/* ═══════════════ Dữ liệu mẫu ═══════════════ */
+const ARCH={
+ groups:[
+  {id:'edge',name:'Edge',color:'#6ea8ff',x:20,y:150,w:240,h:300},
+  {id:'svc',name:'Services',color:'#2fd3c5',x:300,y:60,w:520,h:470},
+  {id:'data',name:'Data',color:'#b48cff',x:860,y:60,w:260,h:470},
+ ],
+ nodes:[
+  {id:'web',g:'edge',kind:'ui',t:'Web app',s:'Next.js',x:40,y:190,path:'web/'},
+  {id:'gw',g:'edge',kind:'gateway',t:'API gateway',s:'FastAPI · app/api',x:40,y:330,path:'app/api/routes.py:12'},
+  {id:'auth',g:'svc',kind:'service',t:'auth',s:'JWT verify',x:330,y:100,path:'app/auth/middleware.py:4'},
+  {id:'orders',g:'svc',kind:'service',t:'orders',s:'create · cancel',x:330,y:330,path:'app/orders/service.py:1'},
+  {id:'pricing',g:'svc',kind:'service',t:'pricing',s:'rules · discount · fx',x:590,y:220,path:'app/pricing/engine.py:1',chg:'new'},
+  {id:'worker',g:'svc',kind:'job',t:'settlement',s:'cron · 5 min',x:590,y:430,path:'jobs/settle.py:1'},
+  {id:'pg',g:'data',kind:'db',t:'Postgres',s:'orders · rules',x:890,y:300},
+  {id:'redis',g:'data',kind:'cache',t:'Redis',s:'quote TTL 60s',x:890,y:120,chg:'new'},
+  {id:'kafka',g:'data',kind:'queue',t:'Kafka',s:'order.created',x:890,y:440},
+ ],
+ edges:[
+  ['web','gw','HTTPS','sync'],['gw','auth','verify','sync'],['gw','orders','create_order','sync'],
+  ['orders','pricing','quote','sync'],['pricing','redis','get/set','sync'],['pricing','pg','rules','sync'],
+  ['orders','pg','save','sync'],['orders','kafka','order.created','async'],['kafka','worker','consume','async'],['worker','pg','settle','sync'],
+ ],
+ flows:{'POST /orders':['web>gw','gw>auth','gw>orders','orders>pricing','pricing>redis','orders>pg','orders>kafka'],
+        'Settlement':['kafka>worker','worker>pg']},
+};
+const KICON={ui:['▭','#6ea8ff'],gateway:['⇆','#6ea8ff'],service:['◆','#2fd3c5'],job:['⟳','#ffb547'],db:['⛁','#b48cff'],cache:['⚡','#ff6b9a'],queue:['≋','#ffd166'],
+  table:['▦','#6ea8ff'],view:['◫','#8fa3ff'],notebook:['✎','#ff9f6b'],external:['⇢','#9aa4b8'],dashboard:['◔','#3ccf8e']};
+
+const LIN={
+ lanes:[['SOURCE',0],['BRONZE',1],['SILVER',2],['GOLD',3],['CONSUME',4]],
+ nodes:[
+  {id:'kafka.orders',kind:'external',lane:0,y:120,cols:[['payload','json']],fresh:'live'},
+  {id:'pg.fx_rates',kind:'external',lane:0,y:360,cols:[['ccy','text'],['rate','numeric'],['day','date']],fresh:'1h'},
+  {id:'bronze.orders',kind:'table',lane:1,y:100,cols:[['id','bigint'],['user_id','bigint'],['amount','decimal'],['currency','string'],['ts','timestamp']],rows:'48.2M',fresh:'5m'},
+  {id:'bronze.fx',kind:'table',lane:1,y:360,cols:[['currency','string'],['rate','decimal'],['day','date']],rows:'12k',fresh:'1h'},
+  {id:'silver.orders',kind:'table',lane:2,y:180,via:'etl/clean_orders',cols:[['order_id','bigint'],['user_id','bigint'],['amount_usd','decimal'],['order_day','date']],rows:'47.9M',fresh:'12m'},
+  {id:'gold.revenue_daily',kind:'view',lane:3,y:110,via:'dbt: revenue_daily',cols:[['day','date'],['revenue_usd','decimal'],['orders','bigint']],rows:'1.4k',fresh:'12m'},
+  {id:'gold.user_ltv',kind:'table',lane:3,y:330,via:'dbt: user_ltv',cols:[['user_id','bigint'],['ltv_usd','decimal']],rows:'2.1M',fresh:'1d',warn:'Chậm 1 ngày so với silver'},
+  {id:'Revenue dashboard',kind:'dashboard',lane:4,y:130,cols:[]},
+  {id:'CRM sync',kind:'external',lane:4,y:350,cols:[]},
+ ],
+ edges:[['kafka.orders','bronze.orders'],['pg.fx_rates','bronze.fx'],['bronze.orders','silver.orders','etl/clean_orders'],['bronze.fx','silver.orders','etl/clean_orders'],
+   ['silver.orders','gold.revenue_daily','dbt'],['silver.orders','gold.user_ltv','dbt'],['gold.revenue_daily','Revenue dashboard'],['gold.user_ltv','CRM sync']],
+ colEdges:[['bronze.orders.amount','silver.orders.amount_usd'],['bronze.fx.rate','silver.orders.amount_usd'],['bronze.orders.ts','silver.orders.order_day'],['bronze.orders.id','silver.orders.order_id'],['bronze.orders.user_id','silver.orders.user_id'],
+   ['silver.orders.amount_usd','gold.revenue_daily.revenue_usd'],['silver.orders.order_day','gold.revenue_daily.day'],['silver.orders.order_id','gold.revenue_daily.orders'],
+   ['silver.orders.amount_usd','gold.user_ltv.ltv_usd'],['silver.orders.user_id','gold.user_ltv.user_id'],['bronze.fx.currency','silver.orders.amount_usd'],['bronze.orders.currency','silver.orders.amount_usd'],
+   ['kafka.orders.payload','bronze.orders.amount'],['kafka.orders.payload','bronze.orders.id'],['kafka.orders.payload','bronze.orders.user_id'],['kafka.orders.payload','bronze.orders.currency'],['kafka.orders.payload','bronze.orders.ts'],
+   ['pg.fx_rates.rate','bronze.fx.rate'],['pg.fx_rates.ccy','bronze.fx.currency'],['pg.fx_rates.day','bronze.fx.day']],
+};
+const ERD={
+ groups:[{id:'identity',name:'identity',color:'#6ea8ff',tables:['users','user_kyc']},{id:'sales',name:'sales',color:'#3ccf8e',tables:['orders','order_items','payments']},{id:'catalog',name:'catalog',color:'#ffb547',tables:['products','categories']}],
+ tables:{
+  users:{x:40,y:80,note:'Một dòng mỗi tài khoản.',cols:[['id','bigint','pk'],['email','varchar','uq'],['country','char(2)'],['created_at','timestamp']]},
+  user_kyc:{x:40,y:330,note:'Kết quả KYC, 1–1 với users.',cols:[['user_id','bigint','pk fk'],['level','kyc_level'],['verified_at','timestamp']]},
+  orders:{x:380,y:60,note:'Header đơn hàng.',cols:[['id','bigint','pk'],['user_id','bigint','fk'],['status','order_status'],['total','decimal'],['created_at','timestamp']]},
+  order_items:{x:380,y:330,cols:[['order_id','bigint','fk'],['sku','varchar','fk'],['qty','int'],['price','decimal']]},
+  payments:{x:660,y:60,cols:[['id','bigint','pk'],['order_id','bigint','fk'],['method','varchar'],['paid_at','timestamp']]},
+  products:{x:720,y:320,cols:[['sku','varchar','pk'],['category_id','int','fk'],['name','varchar'],['price','decimal']]},
+  categories:{x:1000,y:320,cols:[['id','int','pk'],['name','varchar']]},
+ },
+ refs:[['orders.user_id','users.id','>'],['user_kyc.user_id','users.id','-'],['order_items.order_id','orders.id','>'],['order_items.sku','products.sku','>'],['payments.order_id','orders.id','>'],['products.category_id','categories.id','>']],
+ enums:{order_status:['new','paid','cancelled'],kyc_level:['none','basic','full']},
+};
+
+/* ═══════════════ Trạng thái + tiện ích ═══════════════ */
+const S={tab:'arch',sel:null,flow:null,step:-1,col:null,depth:'all',erdA:null,erdB:null,erdMode:'full',linVia:'edge',q:''};
+const VB={arch:[0,0,1140,580],lin:[0,0,1240,560],erd:[0,0,1260,560]};
+const view={};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function curve(x1,y1,x2,y2,cls='',marker='ar'){const dx=Math.max(40,Math.abs(x2-x1)/2);return `<path class="ed ${cls}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}" marker-end="url(#${marker})"/>`}
+function vcurve(x1,y1,x2,y2,cls=''){const dy=(y2-y1)/2;return `<path class="ed ${cls}" d="M${x1},${y1} C${x1},${y1+dy} ${x2},${y2-dy} ${x2},${y2}" marker-end="url(#ar)"/>`}
+function label(x,y,t,cls=''){const w=t.length*6.5+14;return `<g class="elab ${cls}" transform="translate(${x-w/2},${y-9})"><rect width="${w}" height="18" rx="9"/><text x="${w/2}" y="12.5" text-anchor="middle">${esc(t)}</text></g>`}
+const defs=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#4a5470"/></marker>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6ea8ff"/></marker>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000" flood-opacity=".35"/></filter></defs>`;
+// BFS theo hướng cho chế độ focus
+function reach(start,edges,dir,depth){const seen=new Set([start]);let fr=[start],d=0;while(fr.length&&(depth==='all'||d<+depth)){const nx=[];fr.forEach(n=>edges.forEach(([a,b])=>{const [f,t]=dir==='down'?[a,b]:[b,a];if(f===n&&!seen.has(t)){seen.add(t);nx.push(t)}}));fr=nx;d++}return seen}
+
+/* ═══════════════ ARCHITECTURE ═══════════════ */
+const AW=200,AH=58;
+function archNode(id){return ARCH.nodes.find(n=>n.id===id)}
+function renderArch(){
+  const E=ARCH.edges,flowE=S.flow?ARCH.flows[S.flow]:null;
+  let keep=null;
+  if(S.sel&&!flowE){const up=reach(S.sel,E,'up',S.depth),dn=reach(S.sel,E,'down',S.depth);keep=new Set([...up,...dn])}
+  if(flowE){keep=new Set(flowE.flatMap(k=>k.split('>')))}
+  const q=S.q.toLowerCase();
+  let g=defs;
+  ARCH.groups.forEach(gr=>{g+=`<g><rect class="grp" x="${gr.x}" y="${gr.y}" width="${gr.w}" height="${gr.h}" rx="16" fill="${gr.color}0d" stroke="${gr.color}40"/>
+   <text x="${gr.x+16}" y="${gr.y+24}" fill="${gr.color}" style="font-size:11px;font-weight:800;letter-spacing:.08em">${gr.name.toUpperCase()}</text>
+   <text x="${gr.x+gr.w-14}" y="${gr.y+24}" text-anchor="end" class="t3">${ARCH.nodes.filter(n=>n.g===gr.id).length} thành phần</text></g>`});
+  E.forEach(([a,b,l,k])=>{const A=archNode(a),B=archNode(b),key=a+'>'+b;
+    const idx=flowE?flowE.indexOf(key):-1,inFlow=idx>=0,active=inFlow&&idx<=S.step;
+    const fade=keep&&!(keep.has(a)&&keep.has(b)&&(!flowE||inFlow));
+    let x1,y1,x2,y2,p;
+    if(B.x>A.x+AW-10){x1=A.x+AW;y1=A.y+AH/2;x2=B.x;y2=B.y+AH/2;p=curve(x1,y1,x2,y2,`${k} ${active?'hot anim':''}`,active?'ah':'ar')}
+    else if(B.x+AW<A.x+10){x1=A.x;y1=A.y+AH/2;x2=B.x+AW;y2=B.y+AH/2;const dx=Math.max(40,Math.abs(x2-x1)/2);p=`<path class="ed ${k} ${active?'hot anim':''}" d="M${x1},${y1} C${x1-dx},${y1} ${x2+dx},${y2} ${x2},${y2}" marker-end="url(#${active?'ah':'ar'})"/>`}
+    else{x1=A.x+AW/2;x2=B.x+AW/2;if(B.y>A.y){y1=A.y+AH;y2=B.y}else{y1=A.y;y2=B.y+AH}p=vcurve(x1,y1,x2,y2,`${k} ${active?'hot anim':''}`)}
+    const mx=(x1+x2)/2,my=(y1+y2)/2;
+    g+=`<g class="e ${fade?'fade':''}">${p}${(S.sel===a||S.sel===b||active||!keep)&&!fade?label(mx,my,l):''}${inFlow?`<g class="step" transform="translate(${mx},${my-20})"><circle r="10" ${active?'':'style="fill:#2b3242"'}/><text y="4" text-anchor="middle" ${active?'':'style="fill:#878ea3"'}>${idx+1}</text></g>`:''}</g>`});
+  ARCH.nodes.forEach(n=>{const [ic,c]=KICON[n.kind];const fade=keep&&!keep.has(n.id);const hit=q&&(n.t+n.s).toLowerCase().includes(q);
+    g+=`<g class="n ${fade?'fade':''} ${S.sel===n.id?'sel':''} ${hit?'hit':''}" data-id="${n.id}" transform="translate(${n.x},${n.y})" filter="url(#sh)">
+    <rect class="card" width="${AW}" height="${AH}" rx="12"/><rect x="0" y="10" width="3" height="${AH-20}" rx="1.5" fill="${c}"/>
+    <rect x="12" y="11" width="36" height="36" rx="9" fill="${c}22"/><text x="30" y="35" text-anchor="middle" fill="${c}" style="font-size:16px">${ic}</text>
+    <text x="58" y="26" class="t1">${esc(n.t)}</text><text x="58" y="43" class="t2">${esc(n.s)}</text>
+    ${n.chg?`<g transform="translate(${AW-40},-8)"><rect width="38" height="16" rx="8" fill="var(--add)"/><text x="19" y="11.5" text-anchor="middle" style="font-size:9.5px;font-weight:800;fill:#0b0d12">MỚI</text></g>`:''}
+    </g>`});
+  return g;
+}
+function archOutline(){
+  return `<h4>Luồng nghiệp vụ</h4>${Object.keys(ARCH.flows).map(f=>`<div class="oi ${S.flow===f?'on':''}" data-flow="${f}"><span>▶</span>${f}<span class="n">${ARCH.flows[f].length} bước</span></div>`).join('')}
+  <div class="tip">Chọn một luồng để xem request đi qua những đâu, theo từng bước đánh số.</div>
+  ${ARCH.groups.map(gr=>`<h4 style="color:${gr.color}">${gr.name}</h4>${ARCH.nodes.filter(n=>n.g===gr.id).map(n=>`<div class="oi ${S.sel===n.id?'on':''}" data-id="${n.id}"><span class="sw" style="background:${KICON[n.kind][1]}"></span>${n.t}<span class="n">${n.kind}</span></div>`).join('')}`).join('')}`;
+}
+function archInsp(){
+  if(S.flow){const ks=ARCH.flows[S.flow];return `<div class="ih"><span class="kind">luồng</span></div><div class="iname">${S.flow}</div>
+   <div class="box">${ks.map((k,i)=>{const [a,b]=k.split('>');const e=ARCH.edges.find(x=>x[0]===a&&x[1]===b);return `<div class="oi ${i===S.step?'on':''}" data-step="${i}"><b style="color:var(--acc)">${i+1}</b> ${archNode(a).t} → ${archNode(b).t}<span class="n mono">${e[2]}</span></div>`}).join('')}</div>
+   <div style="display:flex;gap:6px"><button data-stepbtn="-1">←</button><button data-stepbtn="1" class="on">Bước tiếp →</button><button data-play>▶ Chạy</button><span class="grow"></span><button data-flow="">Đóng</button></div>
+   <div class="tip">Luồng được suy ra từ đồ thị lời gọi (atlasd), không do Claude vẽ tay.</div>`}
+  if(!S.sel)return `<h4>Inspector</h4><div class="mut">Bấm một thành phần để vào <b>focus mode</b>: chỉ giữ lại upstream và downstream của nó, phần còn lại mờ đi. Double-click để zoom vào trong (Code Atlas).</div>
+   <h4>Kiến trúc này</h4><div class="kv"><div>Thành phần</div><div>${ARCH.nodes.length}</div><div>Kết nối</div><div>${ARCH.edges.length} (${ARCH.edges.filter(e=>e[3]==='async').length} async)</div><div>Mới trong phiên</div><div style="color:var(--add)">${ARCH.nodes.filter(n=>n.chg).map(n=>n.t).join(', ')}</div></div>`;
+  const n=archNode(S.sel),ins=ARCH.edges.filter(e=>e[1]===n.id),outs=ARCH.edges.filter(e=>e[0]===n.id);
+  return `<div class="ih"><span class="kind">${n.kind}</span>${n.chg?'<span class="kind" style="color:var(--add);border-color:var(--add)">mới</span>':''}</div><div class="iname">${n.t}</div><div class="mut mono" style="font-size:12px">${n.path||n.s}</div>
+  <h4>Phạm vi focus</h4><div class="seg">${[['1','1 bước'],['2','2 bước'],['all','Tất cả']].map(([k,l])=>`<button class="${S.depth===k?'on':''}" data-depth="${k}">${l}</button>`).join('')}</div>
+  <h4>Nhận vào (${ins.length})</h4>${ins.map(e=>`<span class="chip" data-id="${e[0]}">${archNode(e[0]).t} <span class="mut">${e[2]}</span></span>`).join('')||'<span class="mut">—</span>'}
+  <h4>Gọi ra (${outs.length})</h4>${outs.map(e=>`<span class="chip" data-id="${e[1]}">${archNode(e[1]).t} <span class="mut">${e[2]}${e[3]==='async'?' · async':''}</span></span>`).join('')||'<span class="mut">—</span>'}
+  <h4>Ảnh hưởng nếu lỗi</h4><div class="impact"><div><b>${reach(n.id,ARCH.edges,'up','all').size-1}</b><span class="mut">phụ thuộc vào nó</span></div><div><b>${Object.values(ARCH.flows).filter(f=>f.some(k=>k.includes(n.id))).length}</b><span class="mut">luồng đi qua</span></div></div>
+  ${n.path?`<div style="margin-top:12px;display:flex;gap:6px"><button>⤢ Mở trong Code Atlas</button><button>Mở ${esc(n.path.split(':')[0].split('/').pop())}</button></div>`:''}`;
+}
+
+/* ═══════════════ LINEAGE ═══════════════ */
+const LX=[30,280,530,780,1030],LW=200,LHH=46,LRH=22;
+function linNode(id){return LIN.nodes.find(n=>n.id===id)}
+function linCols(n){
+  if(!n.cols.length)return[];
+  if(S.col){const rel=colTrace(S.col);const c=n.cols.filter(c=>rel.has(n.id+'.'+c[0]));if(c.length)return c.map(c=>({c,show:true})).concat(c.length<n.cols.length?[{more:n.cols.length-c.length}]:[])}
+  if(S.sel===n.id)return n.cols.map(c=>({c}));
+  return n.cols.slice(0,3).map(c=>({c})).concat(n.cols.length>3?[{more:n.cols.length-3}]:[]);
+}
+function colTrace(key){const up=reach(key,LIN.colEdges,'up','all'),dn=reach(key,LIN.colEdges,'down','all');return new Set([...up,...dn])}
+function linLayout(){const P={};LIN.nodes.forEach(n=>{const rows=linCols(n);P[n.id]={x:LX[n.lane],y:n.y,h:LHH+rows.length*LRH+(rows.length?6:0),rows}});return P}
+function renderLin(){
+  const P=linLayout();let keep=null;
+  if(S.sel&&!S.col){const E=LIN.edges.map(e=>[e[0],e[1]]);keep=new Set([...reach(S.sel,E,'up',S.depth),...reach(S.sel,E,'down',S.depth)])}
+  const trace=S.col?colTrace(S.col):null;
+  if(trace)keep=new Set([...trace].map(k=>LIN.nodes.find(n=>k.startsWith(n.id+'.'))?.id).filter(Boolean));
+  const q=S.q.toLowerCase();
+  let g=defs;
+  LIN.lanes.forEach(([name,i])=>{g+=`<rect class="lane" x="${LX[i]-14}" y="20" width="${LW+28}" height="520" rx="14"/><text class="lanet" x="${LX[i]}" y="44">${name}</text>`});
+  // cạnh bảng
+  LIN.edges.forEach(([a,b,via])=>{const A=P[a],B=P[b];const fade=keep&&!(keep.has(a)&&keep.has(b));
+    const x1=A.x+LW,y1=A.y+LHH/2,x2=B.x,y2=B.y+LHH/2;
+    g+=`<g class="e ${fade?'fade':''}">${curve(x1,y1,x2,y2,trace?'':'')}${via&&S.linVia==='edge'?label((x1+x2)/2,(y1+y2)/2,via.length>16?via.slice(0,15)+'…':via):''}</g>`});
+  // cạnh cột khi trace
+  if(trace){LIN.colEdges.forEach(([a,b])=>{if(!trace.has(a)||!trace.has(b))return;const [na,ca]=split(a),[nb,cb]=split(b);const A=P[na],B=P[nb];
+    const ia=A.rows.findIndex(r=>r.c&&r.c[0]===ca),ib=B.rows.findIndex(r=>r.c&&r.c[0]===cb);if(ia<0||ib<0)return;
+    g+=curve(A.x+LW,A.y+LHH+ia*LRH+LRH/2+3,B.x,B.y+LHH+ib*LRH+LRH/2+3,'hot anim','ah')})}
+  LIN.nodes.forEach(n=>{const p=P[n.id],[ic,c]=KICON[n.kind],fade=keep&&!keep.has(n.id),parts=n.id.split('.');
+    const hit=q&&(n.id+n.cols.map(c=>c[0]).join(' ')).toLowerCase().includes(q);
+    g+=`<g class="n ${fade?'fade':''} ${S.sel===n.id?'sel':''} ${hit?'hit':''}" data-id="${n.id}" transform="translate(${p.x},${p.y})" filter="url(#sh)">
+    <rect class="card" width="${LW}" height="${p.h}" rx="11"/>
+    <rect x="10" y="9" width="28" height="28" rx="7" fill="${c}22"/><text x="24" y="28" text-anchor="middle" fill="${c}" style="font-size:14px">${ic}</text>
+    <text x="46" y="20" class="t3">${parts.length>1?esc(parts[0]):n.kind}</text><text x="46" y="35" class="t1">${esc(parts.length>1?parts.slice(1).join('.'):n.id)}</text>
+    ${n.fresh?`<g transform="translate(${LW-10},14)"><circle cx="-4" cy="0" r="4" fill="${n.warn?'var(--warn)':'var(--add)'}"/><text x="-12" y="4" text-anchor="end" class="t3">${n.rows?n.rows+' · ':''}${n.fresh}</text></g>`:''}
+    ${p.rows.length?`<line x1="0" x2="${LW}" y1="${LHH}" y2="${LHH}" stroke="#2b3242"/>`:''}
+    ${p.rows.map((r,i)=>r.more?`<text x="12" y="${LHH+i*LRH+17}" class="t3" data-id="${n.id}">+ ${r.more} cột khác</text>`:
+      `<g class="col ${S.col===n.id+'.'+r.c[0]||(trace&&trace.has(n.id+'.'+r.c[0]))?'hl':''}" data-col="${n.id}.${r.c[0]}"><rect x="4" y="${LHH+i*LRH+3}" width="${LW-8}" height="${LRH}" rx="5" fill="transparent"/><text x="12" y="${LHH+i*LRH+18}" class="cn">${esc(r.c[0])}</text><text x="${LW-12}" y="${LHH+i*LRH+18}" text-anchor="end" class="ct">${esc(r.c[1])}</text></g>`).join('')}
+    </g>`});
+  return g;
+}
+function split(k){const n=LIN.nodes.find(n=>k.startsWith(n.id+'.'));return [n.id,k.slice(n.id.length+1)]}
+function linOutline(){
+  return `<h4>Hiển thị</h4><div class="seg" style="margin-bottom:6px"><button class="${S.linVia==='edge'?'on':''}" data-via="edge">Job trên cạnh</button><button class="${S.linVia==='hide'?'on':''}" data-via="hide">Ẩn job</button></div>
+  <div class="tip">Notebook và job được thu gọn thành nhãn trên cạnh nên đồ thị bớt một nửa số node.</div>
+  ${LIN.lanes.map(([name,i])=>`<h4>${name}</h4>${LIN.nodes.filter(n=>n.lane===i).map(n=>`<div class="oi ${S.sel===n.id?'on':''}" data-id="${n.id}"><span class="sw" style="background:${KICON[n.kind][1]}"></span>${n.id}<span class="n">${n.rows||''}</span></div>`).join('')}`).join('')}`;
+}
+function linInsp(){
+  if(S.col){const [nid,c]=split(S.col),tr=colTrace(S.col);const up=[...reach(S.col,LIN.colEdges,'up','all')].filter(k=>k!==S.col),dn=[...reach(S.col,LIN.colEdges,'down','all')].filter(k=>k!==S.col);
+    return `<div class="ih"><span class="kind">cột</span></div><div class="iname">${c}</div><div class="mut mono" style="font-size:12px">${nid}</div>
+    <h4>Lấy từ (${up.length})</h4>${up.map(k=>`<span class="chip" data-col="${k}">${k}</span>`).join('')||'<span class="mut">nguồn gốc</span>'}
+    <h4>Đi tới (${dn.length})</h4>${dn.map(k=>`<span class="chip" data-col="${k}">${k}</span>`).join('')||'<span class="mut">—</span>'}
+    ${nid==='silver.orders'&&c==='amount_usd'?`<h4>Biến đổi</h4><div class="box"><pre class="sql"><b>SELECT</b> o.amount * fx.rate <b>AS</b> amount_usd
+<b>FROM</b> bronze.orders o
+<b>JOIN</b> bronze.fx fx <b>ON</b> fx.currency = o.currency
+ <b>AND</b> fx.day = <b>date</b>(o.ts)</pre></div><div class="mut mono" style="font-size:11.5px">etl/clean_orders.py:42</div>`:''}
+    <div style="margin-top:12px"><button data-col="">✕ Bỏ trace cột</button></div>`}
+  if(!S.sel)return `<h4>Inspector</h4><div class="mut">Bấm một bảng để xem upstream/downstream, bấm một <b>cột</b> để trace column lineage qua mọi tầng. Chỉ những cột liên quan được giữ lại trên card.</div>
+  <h4>Sức khoẻ pipeline</h4><div class="impact"><div><b style="color:var(--add)">6</b><span class="mut">đúng hạn</span></div><div><b style="color:var(--warn)">1</b><span class="mut">trễ</span></div><div><b>0</b><span class="mut">lỗi</span></div></div>`;
+  const n=linNode(S.sel),E=LIN.edges.map(e=>[e[0],e[1]]),dn=[...reach(n.id,E,'down','all')].filter(x=>x!==n.id),up=[...reach(n.id,E,'up','all')].filter(x=>x!==n.id);
+  return `<div class="ih"><span class="kind">${n.kind}</span></div><div class="iname">${n.id}</div>
+  ${n.warn?`<div class="box" style="border-color:#5a4520;background:#1d1912;color:#f3d39a">⚠ ${n.warn}</div>`:''}
+  <div class="kv" style="margin:8px 0"><div>Số dòng</div><div>${n.rows||'—'}</div><div>Cập nhật</div><div>${n.fresh||'—'} trước</div><div>Tạo bởi</div><div class="mono">${n.via||'—'}</div><div>Owner</div><div>data-platform</div></div>
+  <h4>Ảnh hưởng downstream</h4><div class="impact"><div><b>${dn.filter(x=>linNode(x).kind!=='dashboard'&&linNode(x).kind!=='external').length}</b><span class="mut">bảng</span></div><div><b>${dn.filter(x=>['dashboard','external'].includes(linNode(x).kind)).length}</b><span class="mut">consumer</span></div><div><b>${up.length}</b><span class="mut">upstream</span></div></div>
+  <h4>Phạm vi focus</h4><div class="seg">${[['1','1 bước'],['2','2 bước'],['all','Tất cả']].map(([k,l])=>`<button class="${S.depth===k?'on':''}" data-depth="${k}">${l}</button>`).join('')}</div>
+  ${n.cols.length?`<h4>Cột (${n.cols.length})</h4>${n.cols.map(c=>`<span class="chip" data-col="${n.id}.${c[0]}">${c[0]} <span class="mut">${c[1]}</span></span>`).join('')}`:''}`;
+}
+
+/* ═══════════════ ERD ═══════════════ */
+const TW=210,THH=34,TRH=22;
+function tCols(t){const T=ERD.tables[t];return S.erdMode==='keys'?T.cols.filter(c=>c[2]):T.cols}
+function colY(t,c){const T=ERD.tables[t],i=tCols(t).findIndex(x=>x[0]===c);return T.y+THH+i*TRH+TRH/2+2}
+function joinPath(a,b){const adj={};ERD.refs.forEach(([f,t])=>{const x=f.split('.')[0],y=t.split('.')[0];(adj[x]=adj[x]||[]).push([y,f,t]);(adj[y]=adj[y]||[]).push([x,f,t])});
+  const prev={[a]:null},Q=[a];while(Q.length){const u=Q.shift();if(u===b)break;(adj[u]||[]).forEach(([v,f,t])=>{if(!(v in prev)){prev[v]=[u,f,t];Q.push(v)}})}
+  if(!(b in prev))return null;const path=[];let cur=b;while(prev[cur]){path.unshift(prev[cur]);cur=prev[cur][0]}return path}
+function renderErd(){
+  const q=S.q.toLowerCase();let g=defs;
+  const jp=S.erdA&&S.erdB?joinPath(S.erdA,S.erdB):null;
+  const inPath=new Set(jp?[S.erdA,...jp.map(p=>p[1].split('.')[0]),...jp.map(p=>p[2].split('.')[0])]:[]);
+  const nb=S.sel&&!jp?new Set([S.sel,...ERD.refs.flatMap(([f,t])=>{const x=f.split('.')[0],y=t.split('.')[0];return x===S.sel?[y]:y===S.sel?[x]:[]})]):null;
+  const keep=jp?inPath:nb;
+  ERD.groups.forEach(gr=>{const ts=gr.tables.map(t=>({...ERD.tables[t],h:THH+tCols(t).length*TRH+8}));const x0=Math.min(...ts.map(t=>t.x))-16,y0=Math.min(...ts.map(t=>t.y))-34,x1=Math.max(...ts.map(t=>t.x+TW))+16,y1=Math.max(...ts.map(t=>t.y+t.h))+16;
+    g+=`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="16" fill="${gr.color}0c" stroke="${gr.color}38"/><text x="${x0+14}" y="${y0+20}" fill="${gr.color}" style="font-size:11px;font-weight:800;letter-spacing:.08em">${gr.name.toUpperCase()}</text>`});
+  ERD.refs.forEach(([f,t,k])=>{const [ft,fc]=f.split('.'),[tt,tcn]=t.split('.');const A=ERD.tables[ft],B=ERD.tables[tt];
+    if(tCols(ft).findIndex(c=>c[0]===fc)<0||tCols(tt).findIndex(c=>c[0]===tcn)<0)return;
+    const onPath=jp&&jp.some(p=>p[1]===f&&p[2]===t);const fade=keep&&!(keep.has(ft)&&keep.has(tt))&&!onPath;const hot=onPath||(S.col&&(S.col===f||S.col===t));
+    const right=B.x>A.x;const x1=right?A.x+TW:A.x,x2=right?B.x:B.x+TW,y1=colY(ft,fc),y2=colY(tt,tcn);
+    const s=right?1:-1,mx=(x1+x2)/2;
+    const d=Math.abs(x2-x1)<40?`M${x1},${y1} h${18*s} V${y2} H${x2}`:`M${x1},${y1} H${mx-8*s} Q${mx},${y1} ${mx},${y1+Math.sign(y2-y1)*8} V${y2-Math.sign(y2-y1)*8} Q${mx},${y2} ${mx+8*s},${y2} H${x2}`;
+    const st=hot?'var(--acc)':'#55607c';
+    // crow's foot ở phía "many"
+    const many=k==='>';const crow=many?`<path d="M${x1+12*s},${y1} L${x1},${y1-6} M${x1+12*s},${y1} L${x1},${y1+6} M${x1+12*s},${y1} L${x1},${y1}" stroke="${st}" stroke-width="1.6" fill="none"/>`:`<path d="M${x1+8*s},${y1-6} V${y1+6}" stroke="${st}" stroke-width="1.6"/>`;
+    const one=`<path d="M${x2-8*s},${y2-6} V${y2+6} M${x2-13*s},${y2-6} V${y2+6}" stroke="${st}" stroke-width="1.6"/>`;
+    g+=`<g class="e ${fade?'fade':''}"><path d="${d}" fill="none" stroke="${st}" stroke-width="${hot?2.4:1.5}" ${hot?'class="anim" style="stroke-dasharray:7 6;animation:fl .9s linear infinite"':''}/>${crow}${one}</g>`});
+  Object.entries(ERD.tables).forEach(([t,T])=>{const cols=tCols(t),h=THH+cols.length*TRH+8,gr=ERD.groups.find(g=>g.tables.includes(t));const fade=keep&&!keep.has(t);
+    const hit=q&&(t+T.cols.map(c=>c[0]).join(' ')).toLowerCase().includes(q);
+    const pick=t===S.erdA||t===S.erdB;
+    g+=`<g class="n ${fade?'fade':''} ${S.sel===t||pick?'sel':''} ${hit?'hit':''}" data-id="${t}" transform="translate(${T.x},${T.y})" filter="url(#sh)">
+    <rect class="card" width="${TW}" height="${h}" rx="10"/><path d="M0,10 a10,10 0 0 1 10,-10 h${TW-20} a10,10 0 0 1 10,10 v${THH-10} h-${TW} z" fill="${gr.color}26"/>
+    <rect x="0" y="0" width="${TW}" height="3" rx="1.5" fill="${gr.color}"/>
+    <text x="12" y="22" class="t1">${t}</text><text x="${TW-10}" y="22" text-anchor="end" class="t3">${T.cols.length} cột</text>
+    ${cols.map((c,i)=>{const key=t+'.'+c[0],isRef=ERD.refs.some(r=>r[0]===key||r[1]===key),hl=S.col&&(S.col===key||ERD.refs.some(r=>(r[0]===S.col&&r[1]===key)||(r[1]===S.col&&r[0]===key)));
+      const en=ERD.enums[c[1]];
+      return `<g class="col ${hl?'hl':''}" data-col="${key}"><rect x="4" y="${THH+i*TRH+2}" width="${TW-8}" height="${TRH}" rx="5" fill="transparent"/>
+      <text x="12" y="${THH+i*TRH+17}" class="cn">${c[2]&&c[2].includes('pk')?'<tspan fill="#ffd166">⚿ </tspan>':c[2]&&c[2].includes('fk')?'<tspan fill="#6ea8ff">↗ </tspan>':'<tspan fill="transparent">· </tspan>'}${c[0]}</text>
+      <text x="${TW-12}" y="${THH+i*TRH+17}" text-anchor="end" class="ct" ${en?'fill="#c79bff"':''}>${c[1]}${c[2]&&c[2].includes('uq')?' · uq':''}</text></g>`}).join('')}
+    </g>`});
+  return g;
+}
+function erdOutline(){
+  return `<h4>Chế độ</h4><div class="seg" style="margin-bottom:6px"><button class="${S.erdMode==='full'?'on':''}" data-mode="full">Đầy đủ</button><button class="${S.erdMode==='keys'?'on':''}" data-mode="keys">Chỉ khoá</button></div>
+  <h4>Tìm đường JOIN</h4><div class="mut" style="font-size:12px;margin-bottom:6px">Shift + bấm hai bảng, hoặc chọn ở đây:</div>
+  <div style="display:flex;gap:6px;align-items:center"><select id="ja">${Object.keys(ERD.tables).map(t=>`<option ${t===S.erdA?'selected':''}>${t}</option>`).join('')}</select>→<select id="jb">${Object.keys(ERD.tables).map(t=>`<option ${t===S.erdB?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div style="margin-top:6px;display:flex;gap:6px"><button id="jgo" class="on">Tìm</button>${S.erdA?'<button data-clearjoin>Xoá</button>':''}</div>
+  ${ERD.groups.map(gr=>`<h4 style="color:${gr.color}">${gr.name}</h4>${gr.tables.map(t=>`<div class="oi ${S.sel===t?'on':''}" data-id="${t}"><span class="sw" style="background:${gr.color}"></span>${t}<span class="n">${ERD.tables[t].cols.length}</span></div>`).join('')}`).join('')}
+  <h4>Enum</h4>${Object.entries(ERD.enums).map(([k,v])=>`<div class="oi"><span class="sw" style="background:#c79bff"></span>${k}<span class="n">${v.length}</span></div>`).join('')}`;
+}
+function erdInsp(){
+  if(S.erdA&&S.erdB){const jp=joinPath(S.erdA,S.erdB);if(!jp)return `<div class="mut">Không có đường JOIN giữa ${S.erdA} và ${S.erdB}.</div>`;
+    const al=t=>t.split('_').map(w=>w[0]).join('');let sql=`<b>SELECT</b> *\n<b>FROM</b> ${S.erdA} ${al(S.erdA)}`;let cur=S.erdA;
+    jp.forEach(([from,f,t])=>{const [ft,fc]=f.split('.'),[tt,tc]=t.split('.');const nxt=ft===cur?tt:ft;sql+=`\n<b>JOIN</b> ${nxt} ${al(nxt)} <b>ON</b> ${al(ft)}.${fc} = ${al(tt)}.${tc}`;cur=nxt});
+    return `<div class="ih"><span class="kind">đường join</span></div><div class="iname">${S.erdA} → ${S.erdB}</div><div class="mut">${jp.length} bước join, đường ngắn nhất qua khoá ngoại</div>
+    <h4>SQL gợi ý</h4><div class="box"><pre class="sql">${sql}</pre></div><button>⧉ Copy SQL</button>
+    <div class="tip">Cảnh báo fan-out: join qua <span class="mono">order_items</span> nhân số dòng theo số item. Nhớ GROUP BY trước khi SUM(total).</div>`}
+  if(S.col){const [t,c]=S.col.split('.'),T=ERD.tables[t],col=T.cols.find(x=>x[0]===c),rel=ERD.refs.filter(r=>r[0]===S.col||r[1]===S.col);const en=ERD.enums[col[1]];
+    return `<div class="ih"><span class="kind">cột</span></div><div class="iname">${t}.${c}</div><div class="kv"><div>Kiểu</div><div class="mono">${col[1]}</div><div>Ràng buộc</div><div>${col[2]||'—'}</div></div>
+    ${en?`<h4>Giá trị enum</h4>${en.map(v=>`<span class="chip">${v}</span>`).join('')}`:''}
+    <h4>Quan hệ</h4>${rel.map(r=>`<span class="chip" data-col="${r[0]===S.col?r[1]:r[0]}">${r[0]===S.col?'→ '+r[1]:'← '+r[0]}</span>`).join('')||'<span class="mut">—</span>'}`}
+  if(!S.sel)return `<h4>Inspector</h4><div class="mut">Bấm một bảng để chỉ giữ lại các bảng nối với nó. Bấm một cột để thấy cột ở đầu kia của quan hệ. <b>Shift + bấm</b> hai bảng để tìm đường JOIN và lấy SQL.</div>
+   <h4>Schema</h4><div class="kv"><div>Bảng</div><div>${Object.keys(ERD.tables).length}</div><div>Quan hệ</div><div>${ERD.refs.length}</div><div>Nhóm</div><div>${ERD.groups.length}</div><div>Enum</div><div>${Object.keys(ERD.enums).length}</div></div>`;
+  const T=ERD.tables[S.sel],rel=ERD.refs.filter(([f,t])=>f.startsWith(S.sel+'.')||t.startsWith(S.sel+'.'));
+  return `<div class="ih"><span class="kind">bảng</span></div><div class="iname">${S.sel}</div>${T.note?`<div class="mut">${T.note}</div>`:''}
+  <h4>Quan hệ (${rel.length})</h4>${rel.map(([f,t,k])=>`<div class="oi" data-col="${f}"><span class="mono" style="font-size:12px">${f} ${k==='>'?'∞→1':'1→1'} ${t}</span></div>`).join('')}
+  <h4>Cột</h4>${T.cols.map(c=>`<span class="chip" data-col="${S.sel}.${c[0]}">${c[0]} <span class="mut">${c[1]}</span></span>`).join('')}
+  <h4>Truy vấn nhanh</h4><div class="box"><pre class="sql"><b>SELECT</b> * <b>FROM</b> ${S.sel} <b>LIMIT</b> 100</pre></div>`;
+}
+
+/* ═══════════════ Khung chung: render, pan/zoom, minimap ═══════════════ */
+const R={arch:[renderArch,archOutline,archInsp],lin:[renderLin,linOutline,linInsp],erd:[renderErd,erdOutline,erdInsp]};
+function legend(){
+  if(S.tab==='arch')return `<div class="legend"><span><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#4a5470" stroke-width="2"/></svg>gọi đồng bộ</span><span><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#4a5470" stroke-width="2" stroke-dasharray="5 4"/></svg>event / async</span><span><svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#6ea8ff" stroke-width="2.5"/></svg>đang trace</span></div>`;
+  if(S.tab==='lin')return `<div class="legend"><span><i style="width:8px;height:8px;border-radius:50%;background:var(--add);display:inline-block"></i>đúng hạn</span><span><i style="width:8px;height:8px;border-radius:50%;background:var(--warn);display:inline-block"></i>trễ</span><span>bấm cột → trace column lineage</span></div>`;
+  return `<div class="legend"><span style="color:#ffd166">⚿ PK</span><span style="color:#6ea8ff">↗ FK</span><span>⊣⊣ một · ⋲ nhiều</span><span style="color:#c79bff">enum</span></div>`;
+}
+function hudTop(){
+  if(S.tab==='arch')return `<div class="glass" style="display:flex;gap:8px;align-items:center"><span class="mut">Tầng</span><div class="seg"><button class="on">Hệ thống</button><button>Container</button><button>Component</button></div></div>`;
+  if(S.tab==='lin')return `<div class="glass" style="display:flex;gap:8px;align-items:center"><span class="mut">Hướng</span><div class="seg"><button class="on">Trái → phải</button><button>Theo tầng</button></div><span class="mut">· 9 entity · 1 trễ</span></div>`;
+  return `<div class="glass" style="display:flex;gap:8px;align-items:center"><span class="mut">Bố cục</span><div class="seg"><button class="on">Theo nhóm</button><button>Tự do</button></div><span class="mut">· kéo bảng để sắp xếp, vị trí được lưu</span></div>`;
+}
+function setVB(){const v=view[S.tab]||VB[S.tab].slice();view[S.tab]=v;$('#svg').setAttribute('viewBox',v.join(' '));drawMini()}
+function render(){
+  const [r,o,i]=R[S.tab];
+  $('#svg').innerHTML=r();$('#outline').innerHTML=o();$('#insp').innerHTML=i();$('#legend').innerHTML=legend();$('#hudtl').innerHTML=hudTop();
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
+  setVB();
+}
+function drawMini(){
+  const v=view[S.tab],b=VB[S.tab];
+  $('#mini').innerHTML=`<svg viewBox="${b.join(' ')}" preserveAspectRatio="xMidYMid meet"><g opacity=".55">${$('#svg').innerHTML.replace(/<defs>[\s\S]*?<\/defs>/,'').replace(/filter="url\(#sh\)"/g,'')}</g><rect x="${v[0]}" y="${v[1]}" width="${v[2]}" height="${v[3]}" fill="#6ea8ff14" stroke="#6ea8ff" stroke-width="6" rx="10"/></svg>`;
+}
+function zoom(f,cx,cy){const v=view[S.tab];const nw=Math.min(Math.max(v[2]*f,300),VB[S.tab][2]*2.2),nh=nw*v[3]/v[2];cx=cx??v[0]+v[2]/2;cy=cy??v[1]+v[3]/2;
+  view[S.tab]=[cx-(cx-v[0])*nw/v[2],cy-(cy-v[1])*nh/v[3],nw,nh];setVB()}
+function toSvg(e){const p=$('#svg').createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform($('#svg').getScreenCTM().inverse())}
+$('#stage').addEventListener('wheel',e=>{e.preventDefault();const p=toSvg(e);zoom(e.deltaY>0?1.12:1/1.12,p.x,p.y)},{passive:false});
+let drag=null;
+$('#svg').addEventListener('mousedown',e=>{const n=e.target.closest('.n');
+  if(n&&S.tab==='erd'&&!e.shiftKey){const t=n.dataset.id,p=toSvg(e);drag={t,ox:p.x-ERD.tables[t].x,oy:p.y-ERD.tables[t].y,moved:false};return}
+  if(!n){drag={pan:true,x:e.clientX,y:e.clientY,v:view[S.tab].slice(),moved:false};$('#stage').classList.add('drag')}});
+window.addEventListener('mousemove',e=>{if(!drag)return;
+  if(drag.pan){const r=$('#svg').getBoundingClientRect(),v=drag.v,s=Math.max(v[2]/r.width,v[3]/r.height);if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>3)drag.moved=true;
+    view[S.tab]=[v[0]-(e.clientX-drag.x)*s,v[1]-(e.clientY-drag.y)*s,v[2],v[3]];setVB()}
+  else{const p=toSvg(e);ERD.tables[drag.t].x=Math.round(p.x-drag.ox);ERD.tables[drag.t].y=Math.round(p.y-drag.oy);drag.moved=true;$('#svg').innerHTML=renderErd()}});
+window.addEventListener('mouseup',()=>{if(drag&&!drag.pan&&drag.moved)drawMini();setTimeout(()=>drag=null,0);$('#stage').classList.remove('drag')});
+$('#zin').onclick=()=>zoom(1/1.25);$('#zout').onclick=()=>zoom(1.25);$('#zfit').onclick=()=>{view[S.tab]=VB[S.tab].slice();setVB()};
+document.addEventListener('click',e=>{
+  if(drag&&drag.moved)return;
+  const t=e.target;let x;
+  if(x=t.closest('[data-tab]')){S.tab=x.dataset.tab;S.sel=S.col=S.flow=null;S.erdA=S.erdB=null;render();return}
+  if(x=t.closest('[data-flow]')){S.flow=x.dataset.flow||null;S.step=S.flow?0:-1;S.sel=null;render();return}
+  if(x=t.closest('[data-step]')){S.step=+x.dataset.step;render();return}
+  if(x=t.closest('[data-stepbtn]')){const n=ARCH.flows[S.flow].length;S.step=Math.max(0,Math.min(n-1,S.step+ +x.dataset.stepbtn));render();return}
+  if(x=t.closest('[data-play]')){S.step=0;render();const n=ARCH.flows[S.flow].length;const iv=setInterval(()=>{if(!S.flow||S.step>=n-1){clearInterval(iv);return}S.step++;render()},700);return}
+  if(x=t.closest('[data-depth]')){S.depth=x.dataset.depth;render();return}
+  if(x=t.closest('[data-via]')){S.linVia=x.dataset.via;render();return}
+  if(x=t.closest('[data-mode]')){S.erdMode=x.dataset.mode;render();return}
+  if(x=t.closest('[data-clearjoin]')){S.erdA=S.erdB=null;render();return}
+  if(t.id==='jgo'){S.erdA=$('#ja').value;S.erdB=$('#jb').value;S.sel=null;S.col=null;render();return}
+  if(x=t.closest('[data-col]')){const k=x.dataset.col;S.col=S.col===k||!k?null:k;if(S.col){S.sel=null;S.erdA=S.erdB=null}render();return}
+  if(x=t.closest('[data-id]')){const id=x.dataset.id;
+    if(S.tab==='erd'&&e.shiftKey){if(!S.erdA||S.erdB){S.erdA=id;S.erdB=null}else S.erdB=id;S.sel=null;S.col=null;render();return}
+    S.sel=S.sel===id?null:id;S.col=null;S.flow=null;S.erdA=S.erdB=null;render();return}
+  if(t.closest('#svg')){S.sel=null;S.col=null;S.erdA=S.erdB=null;render()}
+});
+$('#q').addEventListener('input',e=>{S.q=e.target.value;$('#svg').innerHTML=R[S.tab][0]()});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();$('#q').focus()}
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(e.key==='Escape'){S.sel=S.col=S.flow=null;S.erdA=S.erdB=null;render()}
+  if(e.key==='f'||e.key==='F'){view[S.tab]=VB[S.tab].slice();setVB()}
+  if(e.key==='1')S.tab='arch',render();if(e.key==='2')S.tab='lin',render();if(e.key==='3')S.tab='erd',render()});
+render();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 //! A pannable, zoomable drawing surface for diagram models.
 
 use super::draw::{self, set};
+use super::inspector::{Inspect, Panel};
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -11,7 +12,16 @@ pub enum Reaction {
     Redraw,
     /// Open a file (path, line) or URL.
     Open(String, Option<u32>),
+    /// Redraw and bring this content point to the middle of the view.
+    Center(f64, f64),
+    /// Put this text in the prompt of the Claude session the diagram belongs to.
+    Ask(String),
+    /// The content changed a lot (another zoom level): fit it to the view again.
+    Refit,
 }
+
+/// Prefix of an `on_open` call that is really an Ask (keeps `Diagram::new`'s signature).
+pub const ASK: &str = "claude-ask:";
 
 pub trait Model: 'static {
     /// Content size in diagram units.
@@ -34,6 +44,18 @@ pub trait Model: 'static {
     fn release(&mut self) {}
     /// True while the model has a transition running (the view keeps redrawing).
     fn animating(&self) -> bool {
+        false
+    }
+    /// Details of the selection for the side panel (None hides it).
+    fn inspect(&self) -> Option<Inspect> {
+        None
+    }
+    /// Run an action from the side panel ("clear" is sent by Esc and the panel's close button).
+    fn act(&mut self, _action: &str) -> Reaction {
+        Reaction::None
+    }
+    /// The agent just used these files; true when something should light up.
+    fn activity(&mut self, _acts: &[claude_deck::canvas::store::Activity]) -> bool {
         false
     }
 }
@@ -70,7 +92,11 @@ struct St {
 }
 
 pub struct Diagram<M: Model> {
+    /// The canvas (overlays go here); `widget()` is the canvas plus the side panel.
     pub root: gtk::Overlay,
+    outer: gtk::Box,
+    panel: Panel,
+    on_open: Rc<dyn Fn(String, Option<u32>)>,
     pub area: gtk::DrawingArea,
     pub model: Rc<RefCell<M>>,
     pub tools: gtk::Box,
@@ -97,7 +123,7 @@ impl<M: Model> Diagram<M> {
         let b_out = gtk::Button::from_icon_name("zoom-out-symbolic");
         let b_fit = gtk::Button::from_icon_name("zoom-fit-best-symbolic");
         let b_in = gtk::Button::from_icon_name("zoom-in-symbolic");
-        b_out.set_tooltip_text(Some("Zoom out (Ctrl+scroll)"));
+        b_out.set_tooltip_text(Some("Zoom out (mouse wheel)"));
         b_fit.set_tooltip_text(Some("Fit to view"));
         b_in.set_tooltip_text(Some("Zoom in"));
         for b in [&b_out, &b_fit, &b_in] {
@@ -111,8 +137,16 @@ impl<M: Model> Diagram<M> {
         tools.set_margin_top(10);
         root.add_overlay(&tools);
 
+        let panel = Panel::new();
+        let outer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        root.set_hexpand(true);
+        outer.append(&root);
+        outer.append(&panel.root);
         let d = Rc::new(Diagram {
             root,
+            outer,
+            panel,
+            on_open,
             area,
             model: Rc::new(RefCell::new(model)),
             tools,
@@ -136,6 +170,7 @@ impl<M: Model> Diagram<M> {
             }),
         });
 
+        d.add_minimap();
         let weak_area = d.area.downgrade();
         crate::theme::watch(move || match weak_area.upgrade() {
             Some(a) => {
@@ -229,7 +264,7 @@ impl<M: Model> Diagram<M> {
         let click = gtk::GestureClick::new();
         click.set_button(1);
         let me_click = Rc::downgrade(&d);
-        let (m, st, a) = (d.model.clone(), d.st.clone(), d.area.clone());
+        let (m, st) = (d.model.clone(), d.st.clone());
         let to_c = Self::to_content_fn(&d.st);
         click.connect_released(move |g, n, x, y| {
             if st.moved.get() {
@@ -237,18 +272,25 @@ impl<M: Model> Diagram<M> {
             }
             let mods = g.current_event_state();
             let r = m.borrow_mut().click(to_c(x, y), n, mods);
-            match r {
-                Reaction::None => {}
-                Reaction::Redraw => {
-                    a.queue_draw();
-                    if let Some(me) = me_click.upgrade() {
-                        me.kick();
-                    }
-                }
-                Reaction::Open(p, l) => on_open(p, l),
+            if let Some(me) = me_click.upgrade() {
+                me.react(r);
             }
         });
         d.area.add_controller(click);
+
+        let keys = gtk::EventControllerKey::new();
+        let me = Rc::downgrade(&d);
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                if let Some(me) = me.upgrade() {
+                    let r = me.model.borrow_mut().act("clear");
+                    me.react(r);
+                    return glib::Propagation::Stop;
+                }
+            }
+            glib::Propagation::Proceed
+        });
+        d.area.add_controller(keys);
 
         let motion = gtk::EventControllerMotion::new();
         let (m, st, a) = (d.model.clone(), d.st.clone(), d.area.clone());
@@ -281,14 +323,20 @@ impl<M: Model> Diagram<M> {
         let me = Rc::downgrade(&d);
         scroll.connect_scroll(move |c, dx, dy| {
             let Some(me) = me.upgrade() else { return glib::Propagation::Proceed };
-            let ctrl = c.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
+            let mods = c.current_event_state();
+            let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+            let shift = mods.contains(gdk::ModifierType::SHIFT_MASK);
             let px = c.unit() == gdk::ScrollUnit::Surface;
-            if ctrl {
+            // a mouse wheel zooms about the pointer (Shift+wheel pans sideways); a touchpad's
+            // two-finger scroll pans, and zooms with Ctrl or a pinch
+            if (ctrl || !px) && !shift {
                 let f = if px { (1.0 - dy * 0.01).clamp(0.8, 1.25) } else { 1.15f64.powf(-dy) };
                 let (x, y) = me.st.pointer.get();
                 me.zoom_at(f, x, y);
             } else {
                 let k = if px { 1.0 } else { 40.0 };
+                // Shift+wheel: vertical wheel turns into a sideways pan
+                let (dx, dy) = if shift && !px && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
                 me.st.touched.set(true);
                 me.st.ox.set(me.st.ox.get() - dx * k);
                 me.st.oy.set(me.st.oy.get() - dy * k);
@@ -334,6 +382,109 @@ impl<M: Model> Diagram<M> {
             }
         });
         d
+    }
+
+    /// A small overview in the corner, shown while the content is larger than the view:
+    /// everything at a glance, the visible part framed; click or drag on it to move there.
+    fn add_minimap(self: &Rc<Self>) {
+        const MW: f64 = 190.0;
+        const MH: f64 = 120.0;
+        let mini = gtk::DrawingArea::new();
+        mini.set_content_width(MW as i32);
+        mini.set_content_height(MH as i32);
+        mini.add_css_class("osd-tools");
+        mini.add_css_class("minimap");
+        mini.set_halign(gtk::Align::End);
+        mini.set_valign(gtk::Align::End);
+        mini.set_margin_end(14);
+        mini.set_margin_bottom(58);
+        mini.set_visible(false);
+        self.root.add_overlay(&mini);
+        // where the content sits inside the minimap: (scale, x offset, y offset)
+        let place = {
+            let m = self.model.clone();
+            move || {
+                let (cw, ch) = m.borrow().size();
+                let k = ((MW - 12.0) / cw.max(1.0)).min((MH - 12.0) / ch.max(1.0));
+                (k, (MW - cw * k) / 2.0, (MH - ch * k) / 2.0)
+            }
+        };
+        let (m, st, a) = (self.model.clone(), self.st.clone(), self.area.clone());
+        let pl = place.clone();
+        mini.set_draw_func(move |mw, cr, _, _| {
+            let t = draw::theme();
+            let (k, x0, y0) = pl();
+            draw::rounded(cr, 0.0, 0.0, MW, MH, 10.0);
+            cr.clip();
+            cr.save().ok();
+            cr.translate(x0, y0);
+            cr.scale(k, k);
+            cr.push_group();
+            m.borrow().draw(cr, mw);
+            let _ = cr.pop_group_to_source();
+            let _ = cr.paint_with_alpha(0.8);
+            cr.restore().ok();
+            // the visible part of the main view
+            let s = st.scale.get();
+            let (vx, vy) = (-st.ox.get() / s, -st.oy.get() / s);
+            let (vw, vh) = (a.width() as f64 / s, a.height() as f64 / s);
+            set(cr, t.accent, 0.14);
+            cr.rectangle(x0 + vx * k, y0 + vy * k, vw * k, vh * k);
+            let _ = cr.fill_preserve();
+            set(cr, t.accent, 0.9);
+            cr.set_line_width(1.5);
+            let _ = cr.stroke();
+        });
+        // follow the main view; show only when not everything is in sight
+        let (m, st, a, mn) = (self.model.clone(), self.st.clone(), self.area.clone(), mini.clone());
+        let last = Cell::new((0.0f64, 0.0f64, 0.0f64, 0i32, 0i32));
+        let frames = Cell::new(0u32);
+        self.area.add_tick_callback(move |_, _| {
+            // cheap unless the camera moved (or ~twice a second, for content changes)
+            let now = (st.scale.get(), st.ox.get(), st.oy.get(), a.width(), a.height());
+            frames.set(frames.get().wrapping_add(1));
+            if now == last.get() && frames.get() % 30 != 0 {
+                return glib::ControlFlow::Continue;
+            }
+            last.set(now);
+            let (cw, ch) = m.borrow().size();
+            let s = st.scale.get();
+            let (w, h) = (a.width() as f64, a.height() as f64);
+            let (x0, y0) = (st.ox.get(), st.oy.get());
+            let fits = x0 >= -2.0 && y0 >= -2.0 && x0 + cw * s <= w + 2.0 && y0 + ch * s <= h + 2.0;
+            let want = !fits && w > 380.0 && h > 300.0;
+            if mn.is_visible() != want {
+                mn.set_visible(want);
+            }
+            if want {
+                mn.queue_draw();
+            }
+            glib::ControlFlow::Continue
+        });
+        let jump = {
+            let (st, a) = (self.st.clone(), self.area.clone());
+            let pl = place.clone();
+            move |x: f64, y: f64| {
+                let (k, x0, y0) = pl();
+                let (cx, cy) = ((x - x0) / k, (y - y0) / k);
+                let s = st.scale.get();
+                st.cam.set(None);
+                st.touched.set(true);
+                st.ox.set(a.width() as f64 / 2.0 - cx * s);
+                st.oy.set(a.height() as f64 / 2.0 - cy * s);
+                a.queue_draw();
+            }
+        };
+        let drag = gtk::GestureDrag::new();
+        let j = jump.clone();
+        drag.connect_drag_begin(move |_, x, y| j(x, y));
+        let j = jump.clone();
+        drag.connect_drag_update(move |g, dx, dy| {
+            if let Some((x, y)) = g.start_point() {
+                j(x + dx, y + dy);
+            }
+        });
+        mini.add_controller(drag);
     }
 
     fn to_content_fn(st: &Rc<St>) -> impl Fn(f64, f64) -> (f64, f64) + 'static {
@@ -470,6 +621,43 @@ impl<M: Model> Diagram<M> {
     }
 
     pub fn widget(&self) -> gtk::Widget {
-        self.root.clone().upcast()
+        self.outer.clone().upcast()
+    }
+
+    /// Apply what the model asked for after a click or an action, and refresh the side panel.
+    pub fn react(self: &Rc<Self>, r: Reaction) {
+        match r {
+            Reaction::None => {}
+            Reaction::Redraw => self.kick(),
+            Reaction::Open(p, l) => (self.on_open)(p, l),
+            Reaction::Center(x, y) => {
+                self.kick();
+                self.center_on(x, y);
+            }
+            Reaction::Ask(text) => (self.on_open)(format!("{ASK}{text}"), None),
+            Reaction::Refit => self.fit(),
+        }
+        self.refresh_panel();
+    }
+
+    /// Hand the agent's latest tool use to the model (live highlights).
+    pub fn activity(&self, acts: &[claude_deck::canvas::store::Activity]) {
+        if self.model.borrow_mut().activity(acts) {
+            self.kick();
+        }
+    }
+
+    pub fn refresh_panel(self: &Rc<Self>) {
+        let ins = self.model.borrow().inspect();
+        let me = Rc::downgrade(self);
+        let act: Rc<dyn Fn(String)> = Rc::new(move |a: String| {
+            let Some(me) = me.upgrade() else { return };
+            // run after the click that triggered it: the panel is rebuilt by the action
+            glib::idle_add_local_once(move || {
+                let r = me.model.borrow_mut().act(&a);
+                me.react(r);
+            });
+        });
+        self.panel.show(ins, act);
     }
 }

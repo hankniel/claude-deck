@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>CC Deck · Code Atlas — mockup</title>
+<style>
+:root{--bg:#0e1016;--panel:#141720;--panel2:#1a1e29;--line:#252a37;--text:#d8dce7;--mut:#8b92a6;--acc:#5aa9ff;--add:#3ccf8e;--mod:#f5a524;
+--T1:#5aa9ff;--T2:#b48cff;--T3:#2fd3c5;--T4:#ffb547;--T5:#ff6b7a}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:46px 290px 1fr 350px;grid-template-rows:40px 1fr 24px;background:var(--bg);color:var(--text);font:13px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:#3a4256}
+button.on{background:#1f3350;border-color:var(--acc);color:#cfe4ff}
+.mut{color:var(--mut)}
+#act{grid-row:1/4;background:#0b0d12;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:6px}
+#act div{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--mut);font-size:15px}
+#act div.on{background:#1f3350;color:#cfe4ff}
+#top{grid-column:2/5;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+#crumb{display:flex;gap:6px;align-items:center;font-weight:500}
+#crumb span.c{cursor:pointer;color:var(--mut)}#crumb span.c:hover{color:var(--text)}
+#crumb span.c.last{color:var(--text)}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.grow{flex:1}
+#left{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:12px}
+#right{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:14px}
+h4{margin:14px 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);font-weight:600}
+h4:first-child{margin-top:0}
+.turn{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px;cursor:pointer;background:var(--panel2);position:relative}
+.turn:hover{border-color:#3a4256}
+.turn.on{border-color:var(--tc);box-shadow:0 0 0 1px var(--tc) inset}
+.turn .h{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--mut)}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:5px;color:#0b0d12}
+.turn .p{margin:5px 0 3px;color:var(--text)}
+.turn .a{color:var(--mut);font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:#11141c;font-size:12px;cursor:pointer;margin:2px 3px 2px 0;font-family:"JetBrains Mono",ui-monospace,monospace}
+.chip:hover{border-color:var(--acc)}
+.chip .dot{width:6px;height:6px;border-radius:50%}
+.meter{height:8px;border-radius:5px;background:#232838;overflow:hidden;margin:6px 0}
+.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--add),#7ee2b8);transition:width .4s}
+#center{position:relative;overflow:hidden;background:radial-gradient(circle at 1px 1px,#1c2130 1px,transparent 0) 0 0/22px 22px}
+#view{position:absolute;inset:0;transition:transform .2s ease,opacity .2s ease}
+#view.outIn{transform:scale(1.35);opacity:0}#view.outOut{transform:scale(.75);opacity:0}
+#view.preIn{transform:scale(.8);opacity:0;transition:none}#view.preOut{transform:scale(1.2);opacity:0;transition:none}
+svg{width:100%;height:100%;display:block}
+.node{cursor:pointer;transition:opacity .2s}
+.node .card{fill:#171b26;stroke-width:1.4}
+.node:hover .card{fill:#1c2130}
+.node.sel .card{stroke:var(--acc)!important;stroke-width:2.4;filter:drop-shadow(0 0 8px #5aa9ff66)}
+.node.ghost{opacity:.55}.node.dim{opacity:.18}
+.node .t{fill:var(--text);font-weight:600;font-size:14px}
+.node .sub{fill:var(--mut);font-size:10.5px;font-family:"JetBrains Mono",ui-monospace,monospace}
+.node .mono{font-weight:800;font-size:13px}
+.badge{fill:#0b0d12;font-size:10px;font-weight:800}
+.edge{fill:none;stroke:#46506a;stroke-width:1.6}
+.edge.new{stroke:var(--add);stroke-dasharray:6 5;animation:flow 1s linear infinite}
+.edge.dim,.elab.dim{opacity:.12}
+@keyframes flow{to{stroke-dashoffset:-11}}
+.elab rect{fill:#11141c;stroke:#2c3344}.elab text{fill:var(--mut);font-size:11px;font-family:"JetBrains Mono",ui-monospace,monospace}
+.elab.new rect{stroke:var(--add)}.elab.new text{fill:#9ff0c9}
+#banner{position:absolute;left:16px;top:14px;right:16px;display:flex;gap:10px;flex-wrap:wrap;pointer-events:none}
+.pill{pointer-events:auto;background:#141821ee;border:1px solid var(--line);border-radius:10px;padding:7px 12px;backdrop-filter:blur(6px)}
+.pill b{color:#fff}
+#legend{position:absolute;left:16px;bottom:14px;font-size:11.5px;color:var(--mut);display:flex;gap:14px;background:#141821cc;padding:6px 10px;border-radius:8px;border:1px solid var(--line)}
+#legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:var(--c)}
+/* file view */
+.fileview{position:absolute;inset:0;overflow:auto;padding:22px 28px 120px}
+.fhead{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+.fhead h2{margin:0;font-size:18px;font-family:"JetBrains Mono",ui-monospace,monospace}
+.ctx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 18px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#12151d}
+.ctx .arrow{color:var(--mut)}
+.fn{border:1px solid var(--line);border-radius:12px;background:#12151d;margin-bottom:16px;overflow:hidden;max-width:900px;cursor:pointer;transition:opacity .2s,box-shadow .3s}
+.fn.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 0 24px #5aa9ff33}
+.fn.dim{opacity:.35}
+.fn.flash{animation:flash 1.2s ease}
+@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--add),0 0 30px #3ccf8e66}100%{box-shadow:none}}
+.fn .fh{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);background:#161a24}
+.fn .fh .nm{font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:700}
+.fn .sum{padding:8px 12px;color:#b9c0d2;border-bottom:1px solid var(--line);font-size:12.5px;display:flex;gap:8px}
+.fn .sum::before{content:"✦";color:#c79bff}
+.sbadge{font-size:10px;font-weight:800;padding:1px 7px;border-radius:5px;color:#0b0d12}
+.code{font:12.5px/1.6 "JetBrains Mono",ui-monospace,monospace;padding:6px 0}
+.ln{display:grid;grid-template-columns:5px 38px 1fr;white-space:pre;transition:opacity .2s}
+.ln .g{background:transparent}.ln .no{color:#4b5368;text-align:right;padding-right:12px;user-select:none}
+.ln.t .g{cursor:pointer}
+.ln.t{background:linear-gradient(90deg,color-mix(in srgb,var(--tc) 12%,transparent),transparent 60%)}
+.ln.dim{opacity:.28}
+.ln:hover .no{color:var(--text)}
+.code i{font-style:normal}.code .k{color:#c79bff}.code .s{color:#9fe0a6}.code .c{color:#5f6880}.code .n{color:#ffb86b}.code .d{color:#5aa9ff}
+.fncall{padding:6px 12px 9px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}
+/* inspector */
+.ihead{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+.ihead .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.iname{font:700 17px "JetBrains Mono",ui-monospace,monospace;margin:4px 0 2px;word-break:break-all}
+.box{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#12151d;margin-bottom:4px}
+.box.ai{border-color:#3d3360;background:linear-gradient(180deg,#1a1628,#141720)}
+.box.ai .lbl{color:#c79bff;font-size:11px;font-weight:700;margin-bottom:3px}
+.box.warn{border-color:#5a4520;background:#1d1912}
+.box.warn .lbl{color:var(--mod);font-size:11px;font-weight:700;margin-bottom:3px}
+.sig{font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;color:#cfd6e6;white-space:pre-wrap}
+.why{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line);cursor:pointer}
+.why:last-child{border-bottom:0}
+.got{display:flex;align-items:center;gap:8px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;margin-top:12px;cursor:pointer;user-select:none}
+.got.on{border-color:var(--add);background:#10251b}
+.got .cb{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--mut);display:grid;place-items:center;font-size:11px}
+.got.on .cb{background:var(--add);border-color:var(--add);color:#0b0d12}
+textarea{width:100%;background:#0f1218;border:1px solid var(--line);border-radius:8px;color:var(--text);font:inherit;padding:8px;resize:vertical;min-height:54px}
+.note{border-left:3px solid #c79bff;padding:6px 10px;margin:8px 0;background:#171424;border-radius:0 8px 8px 0;font-size:12.5px}
+.note .q{color:var(--mut);margin-bottom:3px}
+#tour{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(560px,90%);background:#161a24f2;border:1px solid var(--add);border-radius:12px;padding:12px 14px;box-shadow:0 10px 40px #000a;display:none;backdrop-filter:blur(8px)}
+#tour .row{display:flex;align-items:center;gap:8px;margin-top:10px}
+#tour .steps{display:flex;gap:4px}
+#tour .steps i{width:18px;height:4px;border-radius:2px;background:#2c3344}
+#tour .steps i.on{background:var(--add)}
+#stat{grid-column:1/5;background:#0b5394;color:#e6f0ff;display:flex;gap:18px;align-items:center;padding:0 12px;font-size:12px}
+#stat .grow{flex:1}
+kbd{font:11px ui-monospace,monospace;border:1px solid #3a4256;border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--text)}
+</style>
+</head>
+<body>
+<nav id="act">
+  <div title="Explorer">☰</div><div class="on" title="Code Atlas">◈</div><div title="Board">▦</div><div title="Dashboard">▤</div>
+</nav>
+<header id="top">
+  <div id="crumb"></div>
+  <div class="grow"></div>
+  <div class="seg" id="lv"></div>
+  <button id="ov" class="on" title="Tô màu những gì Claude đã thay đổi trong phiên này">◐ Thay đổi của phiên</button>
+  <button id="tourBtn" title="Đọc phần code mới theo thứ tự phụ thuộc">▶ Tour đọc hiểu</button>
+</header>
+<aside id="left"></aside>
+<main id="center"><div id="view"></div><div id="tour"></div></main>
+<aside id="right"></aside>
+<footer id="stat">
+  <span>◈ Code Atlas</span><span>order-service <span style="opacity:.7">(dữ liệu mẫu)</span></span><span>⎇ feat/pricing</span><span>Claude · work</span>
+  <span class="grow"></span>
+  <span>Cuộn chuột trên node = zoom vào · cuộn ra = lên tầng · <kbd>Esc</kbd> lên tầng · double-click mở</span>
+</footer>
+
+<script>
+/* ───────────── Dữ liệu mẫu (một phiên Claude giả định trên order-service) ───────────── */
+const TURNS=[
+ {id:'T1',t:'10:02',p:'Thêm module pricing: tính giá theo rule trong DB + discount, nối vào create_order',a:'Tạo app/pricing/engine.py, rules.py; create_order gọi pricing.quote()'},
+ {id:'T2',t:'10:14',p:'Quote đang chậm, cache 60s bằng Redis',a:'Thêm app/cache/redis_cache.py; quote() bọc _compute trong get_or_set()'},
+ {id:'T3',t:'10:21',p:'Hỗ trợ trả giá theo USD',a:'Thêm fx.convert(); Order có currency; API trả currency'},
+ {id:'T4',t:'10:30',p:'Publish event order.created kèm giá cho team data',a:'Order.to_event(); events.publish gửi Kafka, key = user_id'},
+ {id:'T5',t:'10:40',p:'Có đơn bị giá âm khi chồng nhiều discount',a:'apply_discounts chặn ≥ 0, thêm test_negative_discount'},
+];
+const MODS={
+ api:{name:'api',path:'app/api/',mono:'API',color:'#5aa9ff',x:0,y:268,sum:'Cổng HTTP (FastAPI). Nhận request, xác thực qua auth, chuyển cho orders. Không chứa logic nghiệp vụ.'},
+ auth:{name:'auth',path:'app/auth/',mono:'AU',color:'#b48cff',x:340,y:100,sum:'Giải mã JWT từ header Authorization và trả về User. Không đổi trong phiên này.'},
+ orders:{name:'orders',path:'app/orders/',mono:'OR',color:'#ff9f6b',x:340,y:300,sum:'Trung tâm nghiệp vụ đơn hàng: validate → tính giá → lưu → phát event. Phiên này nối thêm pricing và events.'},
+ pricing:{name:'pricing',path:'app/pricing/',mono:'PR',color:'#2fd3c5',x:650,y:170,sum:'MỚI. Tính giá: đọc rule từ DB, áp discount theo priority, đổi tiền tệ. Kết quả được cache 60s.'},
+ cache:{name:'cache',path:'app/cache/',mono:'CA',color:'#ff6b9a',x:920,y:60,sum:'MỚI. Lớp cache Redis dạng get-or-set, key là hash của tham số.'},
+ db:{name:'db',path:'app/db/',mono:'DB',color:'#8fa3ff',x:500,y:480,sum:'Repository SQLAlchemy: lưu Order, chạy query thô. Không đổi trong phiên này.'},
+ events:{name:'events',path:'app/events/',mono:'EV',color:'#ffd166',x:900,y:440,sum:'Kafka producer. Phiên này bắt đầu dùng để phát order.created cho team data.'},
+};
+const FILES={
+ 'api/routes.py':{mod:'api',sum:'Định nghĩa route HTTP.'},
+ 'auth/middleware.py':{mod:'auth',sum:'Dependency verify_token cho FastAPI.'},
+ 'orders/service.py':{mod:'orders',sum:'Use-case tạo và huỷ đơn.'},
+ 'orders/validators.py':{mod:'orders',sum:'Kiểm tra dữ liệu đầu vào của đơn.'},
+ 'orders/models.py':{mod:'orders',sum:'Kiểu dữ liệu Order (immutable).'},
+ 'pricing/engine.py':{mod:'pricing',sum:'Điểm vào tính giá: quote() → _compute() → apply_discounts().'},
+ 'pricing/rules.py':{mod:'pricing',sum:'Nạp rule giá từ bảng pricing_rules.'},
+ 'pricing/fx.py':{mod:'pricing',sum:'Đổi tiền tệ bằng bảng tỉ giá tĩnh.'},
+ 'cache/redis_cache.py':{mod:'cache',sum:'get_or_set và cache_key.'},
+ 'db/repo.py':{mod:'db',sum:'save() và query().'},
+ 'events/publisher.py':{mod:'events',sum:'publish() lên Kafka.'},
+};
+const F=[
+ {id:'api.post_orders',file:'api/routes.py',sum:'Route POST /orders: lấy user từ token, gọi create_order, trả id/total/currency.',calls:[['auth.verify_token'],['orders.create_order']],code:`
+--|@router.post("/orders")
+--|def post_orders(req: OrderRequest, user=Depends(verify_token)):
+--|    order = create_order(user, req)
+--|    return {"id": order.id, "total": order.total,
+T3|            "currency": order.currency}`},
+ {id:'auth.verify_token',file:'auth/middleware.py',sum:'Giải mã JWT, từ chối token hết hạn, trả về User.',calls:[],code:`
+--|def verify_token(authorization: str = Header()) -> User:
+--|    claims = jwt.decode(authorization.removeprefix("Bearer "), KEY)
+--|    if claims["exp"] < time.time():
+--|        raise HTTPException(401, "token expired")
+--|    return User(id=claims["sub"])`},
+ {id:'orders.create_order',file:'orders/service.py',sum:'Luồng chính: validate → quote giá → tạo Order → lưu DB → phát order.created.',
+  watch:'Event được publish sau repo.save() nhưng không cùng transaction: nếu Kafka lỗi, đơn đã lưu mà team data không nhận event.',
+  tests:['test_create_order_publishes_event ✓'],calls:[['orders.validate_items'],['pricing.quote','T1'],['db.save'],['events.publish','T4']],code:`
+--|def create_order(user: User, req: OrderRequest) -> Order:
+--|    validate_items(req.items)
+T1|    q = pricing.quote(req.items, req.currency)
+--|    order = Order(user_id=user.id, items=req.items,
+T1|                  total=q.total,
+T3|                  currency=q.currency)
+--|    repo.save(order)
+T4|    events.publish("order.created", order.to_event())
+--|    return order`},
+ {id:'orders.cancel_order',file:'orders/service.py',sum:'Huỷ đơn nếu đúng chủ sở hữu.',calls:[['db.save']],code:`
+--|def cancel_order(user: User, order_id: str) -> None:
+--|    order = repo.get(order_id)
+--|    if order.user_id != user.id:
+--|        raise PermissionError(order_id)
+--|    repo.save(order.with_status("cancelled"))`},
+ {id:'orders.validate_items',file:'orders/validators.py',sum:'Từ chối đơn rỗng hoặc số lượng ≤ 0.',calls:[],code:`
+--|def validate_items(items: list[Item]) -> None:
+--|    if not items:
+--|        raise ValueError("empty order")
+--|    for i in items:
+--|        if i.qty <= 0:
+--|            raise ValueError(f"bad qty for {i.sku}")`},
+ {id:'orders.Order',file:'orders/models.py',sum:'Dataclass bất biến cho đơn hàng; thêm currency (T3) và to_event() (T4).',calls:[],code:`
+--|@dataclass(frozen=True)
+--|class Order:
+--|    user_id: str
+--|    items: list[Item]
+--|    total: Decimal
+T3|    currency: str = "VND"
+--|    status: str = "new"
+T4|
+T4|    def to_event(self) -> dict:
+T4|        return asdict(self) | {"ts": time.time()}`},
+ {id:'pricing.quote',file:'pricing/engine.py',sum:'Cửa vào của pricing. Tạo cache key từ items + currency rồi trả kết quả cache, tính lại khi miss.',
+  watch:'Cache key không chứa user: nếu sau này có discount theo user, hai user sẽ nhận cùng một giá đã cache.',
+  tests:['test_quote_uses_cache ✓'],calls:[['cache.cache_key','T2'],['cache.get_or_set','T2'],['pricing._compute','T2']],code:`
+T1|def quote(items: list[Item], currency: str = "VND") -> Quote:
+T2|    key = cache_key("quote", items, currency)
+T2|    return cache.get_or_set(key, ttl=60,
+T2|                            fn=lambda: _compute(items, currency))`},
+ {id:'pricing._compute',file:'pricing/engine.py',sum:'Tính thật: subtotal → áp discount → đổi sang tiền tệ yêu cầu.',calls:[['pricing.load_rules','T1'],['pricing.apply_discounts','T1'],['pricing.convert','T3']],code:`
+T1|def _compute(items: list[Item], currency: str) -> Quote:
+T1|    rules = load_rules()
+T1|    subtotal = sum(i.price * i.qty for i in items)
+T1|    total = apply_discounts(subtotal, rules)
+T3|    return Quote(total=convert(total, "VND", currency),
+T3|                 currency=currency)`},
+ {id:'pricing.apply_discounts',file:'pricing/engine.py',sum:'Áp từng rule theo priority tăng dần; kết quả không bao giờ âm (fix ở T5).',
+  tests:['test_negative_discount ✓ (T5)','test_discount_priority ✓'],calls:[],code:`
+T1|def apply_discounts(amount: Decimal, rules: list[Rule]) -> Decimal:
+T1|    for r in sorted(rules, key=lambda r: r.priority):
+T1|        amount -= r.discount(amount)
+T5|    return max(amount, Decimal(0))`},
+ {id:'pricing.load_rules',file:'pricing/rules.py',sum:'Đọc các rule đang active từ DB, nhớ trong process.',
+  watch:'lru_cache không bao giờ hết hạn: đổi rule trong DB phải restart service mới có hiệu lực.',calls:[['db.query','T1']],code:`
+T1|@lru_cache(maxsize=1)
+T1|def load_rules() -> list[Rule]:
+T1|    rows = db.query("SELECT * FROM pricing_rules WHERE active")
+T1|    return [Rule.from_row(r) for r in rows]`},
+ {id:'pricing.convert',file:'pricing/fx.py',sum:'Hàm thuần đổi tiền tệ theo bảng tỉ giá tĩnh, làm tròn 2 chữ số.',
+  watch:'Tỉ giá hard-code 25 400 VND/USD. Nên lấy từ nguồn tỉ giá thật.',tests:['test_convert_usd ✓'],calls:[],code:`
+T3|RATES = {"VND": 1, "USD": 1 / 25_400}
+T3|
+T3|def convert(amount: Decimal, src: str, dst: str) -> Decimal:
+T3|    if src == dst:
+T3|        return amount
+T3|    return round(amount / RATES[src] * RATES[dst], 2)`},
+ {id:'cache.get_or_set',file:'cache/redis_cache.py',sum:'Trả giá trị trong Redis nếu có; nếu không, gọi fn(), lưu với TTL rồi trả về.',calls:[],code:`
+T2|def get_or_set(key: str, ttl: int, fn: Callable[[], Quote]) -> Quote:
+T2|    hit = redis.get(key)
+T2|    if hit is not None:
+T2|        return Quote.parse(hit)
+T2|    value = fn()
+T2|    redis.setex(key, ttl, value.dump())
+T2|    return value`},
+ {id:'cache.cache_key',file:'cache/redis_cache.py',sum:'Hash SHA-1 của tham số (JSON có sắp xếp key) để làm key ổn định.',calls:[],code:`
+T2|def cache_key(prefix: str, *parts) -> str:
+T2|    raw = json.dumps(parts, default=str, sort_keys=True)
+T2|    return f"{prefix}:{hashlib.sha1(raw.encode()).hexdigest()}"`},
+ {id:'db.save',file:'db/repo.py',sum:'Upsert Order vào bảng orders.',calls:[],code:`
+--|def save(order: Order) -> None:
+--|    with session() as s:
+--|        s.merge(OrderRow.from_domain(order))`},
+ {id:'db.query',file:'db/repo.py',sum:'Chạy SQL thô, trả về danh sách row.',calls:[],code:`
+--|def query(sql: str, *args) -> list[Row]:
+--|    with session() as s:
+--|        return s.execute(text(sql), args).fetchall()`},
+ {id:'events.publish',file:'events/publisher.py',sum:'Gửi payload JSON lên Kafka, key theo user_id để giữ thứ tự theo user.',
+  watch:'flush(timeout=2) chặn request tới 2 giây nếu Kafka chậm.',calls:[],code:`
+--|def publish(topic: str, payload: dict) -> None:
+T4|    producer.send(topic, json.dumps(payload).encode(),
+T4|                  key=payload.get("user_id", "").encode())
+T4|    producer.flush(timeout=2)`},
+];
+const TOUR=[
+ ['pricing.convert','Bắt đầu từ "lá": hàm thuần, không phụ thuộc gì. Đọc cái này trước để có từ vựng: tiền tệ luôn đổi qua VND.'],
+ ['pricing.load_rules','Rule giá nằm trong DB. Chú ý @lru_cache: rule được nhớ mãi trong process.'],
+ ['pricing.apply_discounts','Lõi nghiệp vụ. Dòng cuối (đỏ, T5) là fix cho bug giá âm bạn báo lúc 10:40.'],
+ ['cache.get_or_set','Mẫu get-or-set kinh điển. fn chỉ được gọi khi cache miss.'],
+ ['pricing.quote','Giờ ghép lại: quote = cache_key + get_or_set(_compute). Đây là API duy nhất module khác dùng.'],
+ ['orders.create_order','Nơi mọi thứ hội tụ. Để ý thứ tự: save rồi mới publish.'],
+ ['events.publish','Điểm cuối của luồng: event ra Kafka cho team data.'],
+];
+
+/* ───────────── Chuẩn bị dữ liệu ───────────── */
+const FN={};
+const fileLine={};
+F.forEach(f=>{
+  f.lines=f.code.trim().split('\n').map(l=>{l=l.trimStart();const i=l.indexOf('|');const t=l.slice(0,i);return{t:t==='--'?null:t,s:l.slice(i+1)}});
+  fileLine[f.file]=fileLine[f.file]||1; f.start=fileLine[f.file]; fileLine[f.file]+=f.lines.length+1;
+  f.name=f.id.split('.')[1]; f.mod=FILES[f.file].mod; FN[f.id]=f;
+});
+const fnsOf=file=>F.filter(f=>f.file===file);
+const filesOf=mod=>Object.keys(FILES).filter(k=>FILES[k].mod===mod);
+const fnStatus=f=>{const n=f.lines.filter(l=>l.t).length;return n===0?null:n===f.lines.length||f.lines.every(l=>l.t||!l.s.trim())?'added':'modified'};
+const agg=list=>{const s=list.map(fnStatus);return s.every(x=>x==='added')?'added':s.some(x=>x)?'modified':null};
+const fileStatus=file=>agg(fnsOf(file));
+const modStatus=mod=>agg(F.filter(f=>f.mod===mod));
+const touches=(list,turn)=>list.some(f=>f.lines.some(l=>l.t===turn));
+const callersOf=id=>F.filter(f=>f.calls.some(c=>c[0]===id));
+const CHANGED=F.filter(fnStatus);
+const turnLines=list=>{const m={};list.forEach(f=>f.lines.forEach(l=>{if(l.t)m[l.t]=(m[l.t]||0)+1}));return m};
+
+const S={level:'system',mod:null,file:null,sel:null,overlay:true,turn:null,tour:-1,seen:new Set(),got:new Set(),notes:{}};
+
+/* ───────────── Tiện ích ───────────── */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const tc=t=>`var(--${t})`;
+const tag=t=>`<span class="tag" style="background:${tc(t)}">${t}</span>`;
+const sb=s=>s?`<span class="sbadge" style="background:var(--${s==='added'?'add':'mod'})">${s==='added'?'MỚI':'SỬA'}</span>`:'';
+function hl(s){return esc(s).replace(/(#.*$)|(f?"[^"]*"|'[^']*')|\b(def|class|return|if|for|in|not|is|None|lambda|with|as|raise|import|from|and|or|True|False)\b|(@\w+)|\b(\d[\d_.]*)\b/g,
+ (m,c,st,k,d,n)=>c?`<i class=c>${c}</i>`:st?`<i class=s>${st}</i>`:k?`<i class=k>${k}</i>`:d?`<i class=d>${d}</i>`:`<i class=n>${n}</i>`)}
+const fchip=id=>{const f=FN[id];return `<span class="chip" data-go="func:${id}"><span class="dot" style="background:${MODS[f.mod].color}"></span>${f.mod}.${f.name}()</span>`};
+
+/* ───────────── Đồ thị SVG ───────────── */
+const W=214,H=64;
+function nodeSvg(n){
+  const s=S.overlay?n.status:null;
+  const bc=s==='added'?'var(--add)':s==='modified'?'var(--mod)':'#2d3343';
+  return `<g class="node ${n.ghost?'ghost':''} ${n.dim?'dim':''} ${S.sel===n.key?'sel':''}" data-sel="${n.key}" ${n.drill?`data-drill="${n.drill}"`:''} transform="translate(${n.x},${n.y})">
+  <rect class="card" width="${W}" height="${H}" rx="11" stroke="${bc}" ${n.ghost?'stroke-dasharray="5 4"':''}/>
+  <rect x="11" y="12" width="40" height="40" rx="9" fill="${n.color}" opacity=".16"/>
+  <text x="31" y="37" text-anchor="middle" class="mono" fill="${n.color}">${n.mono}</text>
+  <text x="63" y="29" class="t">${esc(n.title)}</text>
+  <text x="63" y="47" class="sub">${esc(n.sub)}</text>
+  ${s?`<g transform="translate(${W-48},-9)"><rect width="46" height="18" rx="9" fill="${bc}"/><text x="23" y="13" text-anchor="middle" class="badge">${s==='added'?'MỚI':'SỬA'}</text></g>`:''}
+  ${n.got?`<g transform="translate(${W-14},${H-14})"><circle r="8" fill="var(--add)"/><text y="4" text-anchor="middle" class="badge">✓</text></g>`:''}
+  </g>`}
+function edgeSvg(a,b,label,isNew,dim){
+  let x1,y1,x2,y2,hz=true;
+  if(b.x>=a.x+W-20){x1=a.x+W;y1=a.y+H/2;x2=b.x;y2=b.y+H/2}
+  else if(b.x+W<=a.x+20){x1=a.x;y1=a.y+H/2;x2=b.x+W;y2=b.y+H/2}
+  else{hz=false;x1=a.x+W/2;x2=b.x+W/2;if(b.y>a.y){y1=a.y+H;y2=b.y}else{y1=a.y;y2=b.y+H}}
+  const c1=hz?[x1+(x2-x1)/2,y1]:[x1,y1+(y2-y1)/2],c2=hz?[x2-(x2-x1)/2,y2]:[x2,y2-(y2-y1)/2];
+  const mx=(x1+3*c1[0]+3*c2[0]+x2)/8,my=(y1+3*c1[1]+3*c2[1]+y2)/8;
+  const nw=isNew&&S.overlay,lw=label.length*6.7+14;
+  return `<path class="edge ${nw?'new':''} ${dim?'dim':''}" d="M${x1},${y1} C${c1} ${c2} ${x2},${y2}" marker-end="url(#${nw?'an':'ar'})"/>
+  <circle cx="${x1}" cy="${y1}" r="3.5" fill="#46506a" class="${dim?'dim':''}"/>
+  <g class="elab ${nw?'new':''} ${dim?'dim':''}" transform="translate(${mx-lw/2},${my-10})"><rect width="${lw}" height="20" rx="10"/><text x="${lw/2}" y="14" text-anchor="middle">${esc(label)}</text></g>`}
+function svgWrap(nodes,edges,vb){
+  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#46506a"/></marker>
+  <marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#3ccf8e"/></marker></defs>
+  ${edges.join('')}${nodes.map(nodeSvg).join('')}</svg>`}
+// gộp các lời gọi hàm thành cạnh giữa hai "nhóm" (module hoặc file)
+function aggEdges(keyOf,filter){
+  const m={};
+  F.forEach(f=>f.calls.forEach(([to,t])=>{const g=FN[to];const a=keyOf(f),b=keyOf(g);if(!a||!b||a===b||!filter(f,g))return;
+    const k=a+'>'+b;(m[k]=m[k]||{a,b,calls:[]}).calls.push({to:g,t,from:f})}));
+  return Object.values(m).map(e=>({...e,label:e.calls[0].to.name+'()'+(e.calls.length>1?` +${e.calls.length-1}`:''),isNew:e.calls.every(c=>c.t),turns:e.calls.map(c=>c.t)}));
+}
+
+/* ───────────── Các tầng zoom ───────────── */
+function viewSystem(){
+  const pos={},nodes=Object.entries(MODS).map(([id,m])=>{
+    const fs=F.filter(f=>f.mod===id),ch=fs.filter(fnStatus).length;
+    pos[id]=m;
+    return{key:'mod:'+id,drill:'mod:'+id,x:m.x,y:m.y,title:m.name,sub:`${filesOf(id).length} file · ${fs.length} hàm${ch&&S.overlay?` · ${ch} đổi`:''}`,mono:m.mono,color:m.color,status:modStatus(id),
+      dim:S.turn&&!touches(fs,S.turn),got:ch>0&&fs.filter(fnStatus).every(f=>S.got.has(f.id))}});
+  const edges=aggEdges(f=>f.mod,()=>true).map(e=>edgeSvg(pos[e.a],pos[e.b],e.label,e.isNew,S.turn&&!e.turns.includes(S.turn)));
+  const nm=Object.keys(MODS).filter(m=>modStatus(m)==='added').length,mm=Object.keys(MODS).filter(m=>modStatus(m)==='modified').length;
+  const ne=aggEdges(f=>f.mod,()=>true).filter(e=>e.isNew).length,lines=CHANGED.reduce((s,f)=>s+f.lines.filter(l=>l.t).length,0);
+  return svgWrap(nodes,edges,'-20 0 1170 600')+(S.overlay?`<div id="banner"><div class="pill">✦ Phiên này, nhìn theo kiến trúc: <b>+${nm} module mới</b> · <b>${mm} module sửa</b> · <b>+${ne} phụ thuộc mới</b> · ${lines} dòng do Claude viết</div></div>`:'')+legend();
+}
+function viewModule(){
+  const mod=S.mod,files=filesOf(mod),pos={},nodes=[];
+  const col=(keys,x)=>keys.forEach((k,i)=>{pos[k]={x,y:300-H/2+(i-(keys.length-1)/2)*112}});
+  const inner=f=>f.mod===mod;
+  const left=[...new Set(F.filter(f=>!inner(f)&&f.calls.some(c=>inner(FN[c[0]]))).map(f=>f.mod))];
+  const right=[...new Set(F.filter(inner).flatMap(f=>f.calls.map(c=>FN[c[0]].mod)).filter(m=>m!==mod))];
+  col(files,430);col(left.map(m=>'g:'+m),40);col(right.map(m=>'g:'+m),830);
+  files.forEach(file=>{const fs=fnsOf(file);nodes.push({key:'file:'+file,drill:'file:'+file,...pos[file],title:file.split('/')[1],sub:`${fs.length} hàm · L1–${fileLine[file]-2}`,mono:'py',color:MODS[mod].color,status:fileStatus(file),dim:S.turn&&!touches(fs,S.turn),got:fs.some(fnStatus)&&fs.filter(fnStatus).every(f=>S.got.has(f.id))})});
+  [...left,...right].forEach(m=>{const k='g:'+m;if(nodes.some(n=>n.key==='mod:'+m))return;nodes.push({key:'mod:'+m,drill:'mod:'+m,...pos[k],title:m,sub:MODS[m].path,mono:MODS[m].mono,color:MODS[m].color,ghost:true})});
+  const keyOf=f=>inner(f)?f.file:'g:'+f.mod;
+  const edges=aggEdges(keyOf,(f,g)=>inner(f)||inner(g)).map(e=>edgeSvg(pos[e.a],pos[e.b],e.label,e.isNew,S.turn&&!e.turns.includes(S.turn)));
+  return svgWrap(nodes,edges,'0 0 1080 600')+`<div id="banner"><div class="pill" style="max-width:560px"><b>${mod}</b> <span class="mut">${MODS[mod].path}</span><br>${MODS[mod].sum}</div></div>`+legend();
+}
+function legend(){return `<div id="legend"><span style="--c:#46506a">gọi tới</span>${S.overlay?'<span style="--c:var(--add)">phụ thuộc mới</span><span style="--c:var(--add)">viền xanh = mới</span><span style="--c:var(--mod)">viền vàng = sửa</span>':''}</div>`}
+function viewFile(){
+  const file=S.file,fs=fnsOf(file),ids=new Set(fs.map(f=>f.id));
+  const inC=[...new Set(F.filter(f=>!ids.has(f.id)&&f.calls.some(c=>ids.has(c[0]))).map(f=>f.id))];
+  const outC=[...new Set(fs.flatMap(f=>f.calls.map(c=>c[0])).filter(id=>!ids.has(id)))];
+  const added=fs.reduce((s,f)=>s+f.lines.filter(l=>l.t).length,0);
+  return `<div class="fileview">
+  <div class="fhead"><h2>app/${file}</h2>${S.overlay?sb(fileStatus(file)):''}<span class="mut">${fs.length} hàm${added?` · ${added} dòng từ Claude`:''}</span></div>
+  <div class="mut">${FILES[file].sum}</div>
+  <div class="ctx"><span class="mut">Được gọi bởi</span>${inC.map(fchip).join('')||'<span class="mut">—</span>'}<span class="arrow">→ <b style="color:var(--text)">${file.split('/')[1]}</b> →</span><span class="mut">Gọi tới</span>${outC.map(fchip).join('')||'<span class="mut">—</span>'}</div>
+  ${fs.map(f=>{
+    const st=fnStatus(f),dim=S.turn&&!touches([f],S.turn);
+    return `<div class="fn ${S.sel==='func:'+f.id?'sel':''} ${dim?'dim':''}" id="fn-${f.id.replace('.','_')}" data-sel="func:${f.id}">
+     <div class="fh"><span class="nm">${f.name}</span>${S.overlay?sb(st):''}<span class="mut" style="font-size:12px">L${f.start}</span><span class="grow"></span>${S.got.has(f.id)?'<span style="color:var(--add);font-size:12px">✓ đã hiểu</span>':S.seen.has(f.id)?'<span class="mut" style="font-size:12px">đã xem</span>':''}</div>
+     <div class="sum">${f.sum}</div>
+     <div class="code">${f.lines.map((l,i)=>`<div class="ln ${l.t&&S.overlay?'t':''} ${S.turn&&l.t!==S.turn?'dim':''}" ${l.t?`style="--tc:${tc(l.t)}" title="${l.t}: ${esc(TURNS.find(x=>x.id===l.t).p)}"`:''}><span class="g" ${l.t&&S.overlay?`data-turn="${l.t}" style="background:${tc(l.t)}"`:''}></span><span class="no">${f.start+i}</span><span>${hl(l.s)||' '}</span></div>`).join('')}</div>
+     ${f.calls.length||callersOf(f.id).length?`<div class="fncall">${callersOf(f.id).length?'← '+callersOf(f.id).map(c=>fchip(c.id)).join(''):''} ${f.calls.length?'→ '+f.calls.map(c=>fchip(c[0])).join(''):''}</div>`:''}
+    </div>`}).join('')}
+  </div>`;
+}
+
+/* ───────────── Panel trái: phiên Claude + mức hiểu ───────────── */
+function renderLeft(){
+  const done=CHANGED.filter(f=>S.got.has(f.id)).length,pct=Math.round(done/CHANGED.length*100);
+  const unread=CHANGED.filter(f=>!S.got.has(f.id));
+  $('#left').innerHTML=`<h4>Phiên Claude · 38 phút</h4>
+  <div class="mut" style="margin-bottom:10px;font-size:12px">Bấm một lượt để chỉ thấy code mà lượt đó sinh ra.</div>
+  ${TURNS.map(t=>{const fs=F.filter(f=>touches([f],t.id)),files=[...new Set(fs.map(f=>f.file))];
+   return `<div class="turn ${S.turn===t.id?'on':''}" style="--tc:${tc(t.id)}" data-turn="${t.id}">
+    <div class="h">${tag(t.id)}<span>${t.t}</span><span class="grow"></span><span>+${fs.reduce((s,f)=>s+f.lines.filter(l=>l.t===t.id).length,0)} dòng</span></div>
+    <div class="p">“${t.p}”</div><div class="a">↳ ${t.a}</div>
+    <div style="margin-top:5px">${files.map(f=>`<span class="chip" data-go="file:${f}">${f}</span>`).join('')}</div></div>`}).join('')}
+  <h4>Mức hiểu của bạn</h4>
+  <div style="display:flex;justify-content:space-between"><span><b>${done}</b>/${CHANGED.length} phần thay đổi đã hiểu</span><span class="mut">${pct}%</span></div>
+  <div class="meter"><i style="width:${pct}%"></i></div>
+  <div class="mut" style="font-size:12px;margin:6px 0 4px">${unread.length?'Chưa đọc (theo thứ tự nên đọc):':'Bạn đã nắm hết thay đổi của phiên này 🎉'}</div>
+  ${TOUR.map(x=>x[0]).concat(CHANGED.map(f=>f.id)).filter((v,i,a)=>a.indexOf(v)===i).filter(id=>!S.got.has(id)&&fnStatus(FN[id])).map(fchip).join('')}`;
+}
+
+/* ───────────── Inspector ───────────── */
+function whyBlock(list){
+  const m=turnLines(list);const ks=Object.keys(m);
+  if(!ks.length)return '<div class="mut">Không do phiên này tạo ra: code có từ trước.</div>';
+  return ks.map(t=>{const T=TURNS.find(x=>x.id===t);return `<div class="why" data-turn="${t}">${tag(t)}<div><div>“${T.p}”</div><div class="mut" style="font-size:12px">${m[t]} dòng · ${T.t}</div></div></div>`}).join('');
+}
+function askBlock(key){
+  return `<h4>Hỏi Claude về phần này</h4>${(S.notes[key]||[]).map(n=>`<div class="note"><div class="q">Bạn: ${esc(n.q)}</div>📌 ${esc(n.a)}</div>`).join('')}
+  <textarea id="ask" placeholder="VD: vì sao cache key không chứa user?"></textarea>
+  <div style="display:flex;justify-content:flex-end;margin-top:6px"><button data-ask="${key}">Hỏi · ghim câu trả lời vào node</button></div>`;
+}
+function renderRight(){
+  const sel=S.sel,R=$('#right');
+  if(!sel){R.innerHTML=`<h4>Inspector</h4><div class="mut">Chọn một node trên bản đồ, hoặc một hàm trong code, để xem tóm tắt, interface, ai gọi nó, test liên quan và <b>vì sao</b> nó tồn tại (prompt nào đã sinh ra nó).</div>`;return}
+  const [kind,id]=[sel.slice(0,sel.indexOf(':')),sel.slice(sel.indexOf(':')+1)];
+  if(kind==='func'){
+    const f=FN[id],st=fnStatus(f),sig=f.lines.filter(l=>/^(def|class|@)/.test(l.s)).map(l=>l.s).join('\n');
+    R.innerHTML=`<div class="ihead"><span class="k">hàm</span>${sb(st)}</div>
+    <div class="iname">${f.name}()</div><div class="mut" style="font-family:monospace;font-size:12px">app/${f.file}:${f.start}</div>
+    <h4>Claude tóm tắt</h4><div class="box ai"><div class="lbl">✦ cache theo hash nội dung, chỉ tóm tắt lại khi code đổi</div>${f.sum}</div>
+    ${f.watch?`<div class="box warn"><div class="lbl">⚠ Điểm cần để ý</div>${f.watch}</div>`:''}
+    <h4>Interface</h4><div class="box sig">${hl(sig)}</div>
+    <h4>Được gọi bởi</h4>${callersOf(f.id).map(c=>fchip(c.id)).join('')||'<span class="mut">—</span>'}
+    <h4>Gọi tới</h4>${f.calls.map(c=>fchip(c[0])).join('')||'<span class="mut">—</span>'}
+    ${f.tests?`<h4>Test</h4>${f.tests.map(t=>`<div style="font-family:monospace;font-size:12px;color:#9ff0c9">${t}</div>`).join('')}`:''}
+    <h4>Vì sao nó tồn tại</h4>${whyBlock([f])}
+    ${st?`<div class="got ${S.got.has(f.id)?'on':''}" data-got="${f.id}"><span class="cb">${S.got.has(f.id)?'✓':''}</span>Tôi đã hiểu phần này</div>`:''}
+    ${S.level!=='file'||S.file!==f.file?`<div style="margin-top:10px"><button data-go="func:${f.id}">⤢ Mở code</button></div>`:''}
+    ${askBlock(sel)}`;
+  }else if(kind==='file'){
+    const fs=fnsOf(id);
+    R.innerHTML=`<div class="ihead"><span class="k">file</span>${sb(fileStatus(id))}</div><div class="iname">${id.split('/')[1]}</div><div class="mut" style="font-family:monospace;font-size:12px">app/${id}</div>
+    <h4>Claude tóm tắt</h4><div class="box ai">${FILES[id].sum}</div>
+    <h4>Các hàm</h4>${fs.map(f=>fchip(f.id)+' '+sb(fnStatus(f))).join('<br>')}
+    <h4>Vì sao nó tồn tại</h4>${whyBlock(fs)}
+    <div style="margin-top:10px"><button data-go="file:${id}">⤢ Đọc code</button></div>${askBlock(sel)}`;
+  }else{
+    const fs=F.filter(f=>f.mod===id);
+    const ins=[...new Set(F.filter(f=>f.mod!==id&&f.calls.some(c=>FN[c[0]].mod===id)).map(f=>f.mod))],outs=[...new Set(fs.flatMap(f=>f.calls.map(c=>FN[c[0]].mod)).filter(m=>m!==id))];
+    const mchip=m=>`<span class="chip" data-go="mod:${m}"><span class="dot" style="background:${MODS[m].color}"></span>${m}</span>`;
+    R.innerHTML=`<div class="ihead"><span class="k">module</span>${sb(modStatus(id))}</div><div class="iname">${id}</div><div class="mut" style="font-family:monospace;font-size:12px">${MODS[id].path}</div>
+    <h4>Claude tóm tắt</h4><div class="box ai">${MODS[id].sum}</div>
+    <h4>Phụ thuộc</h4><div><span class="mut">vào ←</span> ${ins.map(mchip).join('')||'—'}</div><div><span class="mut">ra →</span> ${outs.map(mchip).join('')||'—'}</div>
+    <h4>File</h4>${filesOf(id).map(f=>`<span class="chip" data-go="file:${f}">${f.split('/')[1]}</span>`).join('')}
+    <h4>Vì sao nó tồn tại</h4>${whyBlock(fs)}
+    <div style="margin-top:10px"><button data-go="mod:${id}">⤢ Zoom vào module</button></div>${askBlock(sel)}`;
+  }
+}
+
+/* ───────────── Thanh trên, tour, render ───────────── */
+function renderTop(){
+  const c=[`<span class="c ${S.level==='system'?'last':''}" data-lvl="system">order-service</span>`];
+  if(S.mod)c.push(`<span class="mut">›</span><span class="c ${S.level==='module'?'last':''}" data-go="mod:${S.mod}">${S.mod}</span>`);
+  if(S.file&&S.level==='file')c.push(`<span class="mut">›</span><span class="c last">${S.file.split('/')[1]}</span>`);
+  $('#crumb').innerHTML=c.join('');
+  $('#lv').innerHTML=[['system','Hệ thống'],['module','Module'],['file','Code']].map(([k,l])=>`<button class="${S.level===k?'on':''}" data-lvl="${k}" ${(k==='module'&&!S.mod)||(k==='file'&&!S.file)?'disabled style="opacity:.4"':''}>${l}</button>`).join('');
+  $('#ov').classList.toggle('on',S.overlay);$('#tourBtn').classList.toggle('on',S.tour>=0);
+}
+function renderTour(){
+  const el=$('#tour');if(S.tour<0){el.style.display='none';return}
+  const [id,txt]=TOUR[S.tour];el.style.display='block';
+  el.innerHTML=`<div style="display:flex;align-items:center;gap:8px"><b style="color:var(--add)">Tour đọc hiểu</b><span class="mut">bước ${S.tour+1}/${TOUR.length} · từ lá đến gốc</span><span class="grow"></span><div class="steps">${TOUR.map((_,i)=>`<i class="${i<=S.tour?'on':''}"></i>`).join('')}</div></div>
+  <div style="margin-top:8px"><span style="font-family:monospace;font-weight:700">${FN[id].mod}.${FN[id].name}()</span>: ${txt}</div>
+  <div class="row"><button data-tour="x">Thoát</button><span class="grow"></span><button data-tour="-1" ${S.tour===0?'disabled':''}>←</button><button data-tour="got" class="on">✓ Hiểu rồi, tiếp →</button></div>`;
+}
+function render(){
+  renderTop();renderLeft();renderRight();renderTour();
+  $('#view').innerHTML=S.level==='system'?viewSystem():S.level==='module'?viewModule():viewFile();
+  if(S.level==='file'&&S.sel&&S.sel.startsWith('func:')){const el=document.getElementById('fn-'+S.sel.slice(5).replace('.','_'));if(el&&S._scroll){el.scrollIntoView({block:'center',behavior:'smooth'});el.classList.add('flash');S._scroll=false}}
+}
+let busy=false;
+function animate(dir,mut,origin){
+  if(busy)return;busy=true;const v=$('#view');v.style.transformOrigin=origin||'50% 50%';
+  v.classList.add(dir==='in'?'outIn':'outOut');
+  setTimeout(()=>{mut();v.classList.remove('outIn','outOut');v.classList.add(dir==='in'?'preIn':'preOut');render();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{v.classList.remove('preIn','preOut');setTimeout(()=>busy=false,200)}))},190);
+}
+const rank={system:0,module:1,file:2};
+function go(key,origin){
+  const i=key.indexOf(':'),kind=key.slice(0,i),id=key.slice(i+1);
+  const t={mod:{level:'module',mod:id,file:null},file:{level:'file',mod:FILES[id]?.mod,file:id},func:{level:'file',mod:FN[id]?.mod,file:FN[id]?.file}}[kind];
+  const sel=kind==='func'?key:kind==='file'?'file:'+id:'mod:'+id;
+  if(kind==='func'){S.seen.add(id);S._scroll=true}
+  if(t.level===S.level&&t.mod===S.mod&&t.file===S.file){S.sel=sel;render();return}
+  animate(rank[t.level]>=rank[S.level]?'in':'out',()=>{Object.assign(S,t);S.sel=sel},origin);
+}
+function up(){
+  if(S.level==='file')animate('out',()=>{S.sel='file:'+S.file;S.level='module'});
+  else if(S.level==='module')animate('out',()=>{S.sel='mod:'+S.mod;S.level='system'});
+}
+function setLevel(l){
+  if(l===S.level)return;
+  if(l==='system')animate('out',()=>{S.level='system'});
+  else if(l==='module'&&S.mod)animate(rank[S.level]<1?'in':'out',()=>{S.level='module'});
+  else if(l==='file'&&S.file)animate('in',()=>{S.level='file'});
+}
+function tourStep(i){S.tour=i;if(i<0){render();return}go('func:'+TOUR[i][0])}
+
+/* ───────────── Sự kiện ───────────── */
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
+  const tb=e.target.closest('[data-turn]');if(tb){S.turn=S.turn===tb.dataset.turn?null:tb.dataset.turn;render();return}
+  const lv=e.target.closest('[data-lvl]');if(lv){setLevel(lv.dataset.lvl);return}
+  const gt=e.target.closest('[data-got]');if(gt){const id=gt.dataset.got;S.got.has(id)?S.got.delete(id):S.got.add(id);render();return}
+  const ak=e.target.closest('[data-ask]');if(ak){const q=$('#ask').value.trim();if(!q)return;const k=ak.dataset.ask;
+    const [kind,id]=[k.slice(0,k.indexOf(':')),k.slice(k.indexOf(':')+1)];
+    const a='(câu trả lời mẫu) '+(kind==='func'?(FN[id].watch||FN[id].sum):kind==='file'?FILES[id].sum:MODS[id].sum);
+    (S.notes[k]=S.notes[k]||[]).push({q,a});render();return}
+  const t=e.target.closest('[data-tour]');if(t){const v=t.dataset.tour;
+    if(v==='x')tourStep(-1);else if(v==='-1')tourStep(S.tour-1);
+    else{S.got.add(TOUR[S.tour][0]);S.tour<TOUR.length-1?tourStep(S.tour+1):(S.tour=-1,render())}return}
+  const s=e.target.closest('#view [data-sel]');if(s){S.sel=s.dataset.sel;if(S.sel.startsWith('func:'))S.seen.add(S.sel.slice(5));renderRight();renderLeft();
+    document.querySelectorAll('#view .sel').forEach(x=>x.classList.remove('sel'));s.classList.add('sel');return}
+});
+$('#view').addEventListener('dblclick',e=>{const d=e.target.closest('[data-drill]');if(d)go(d.dataset.drill,`${e.offsetX}px ${e.offsetY}px`)});
+$('#center').addEventListener('wheel',e=>{
+  if(S.level==='file'&&!e.ctrlKey)return; // ở tầng code, cuộn chuột để đọc; Ctrl+cuộn để zoom ra
+  e.preventDefault();if(busy)return;
+  const r=$('#center').getBoundingClientRect(),o=`${e.clientX-r.left}px ${e.clientY-r.top}px`;
+  if(e.deltaY<0){const d=e.target.closest('[data-drill]');if(d&&!d.classList.contains('ghost'))go(d.dataset.drill,o)}
+  else if(e.deltaY>0)up();
+},{passive:false});
+$('#ov').onclick=()=>{S.overlay=!S.overlay;render()};
+$('#tourBtn').onclick=()=>tourStep(S.tour>=0?-1:0);
+document.addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;
+  if(e.key==='Escape'){if(S.tour>=0)tourStep(-1);else up()}
+  if(S.tour>=0&&e.key==='ArrowRight'&&S.tour<TOUR.length-1)tourStep(S.tour+1);
+  if(S.tour>0&&e.key==='ArrowLeft')tourStep(S.tour-1)});
+render();
+</script>
+</body>
+</html>

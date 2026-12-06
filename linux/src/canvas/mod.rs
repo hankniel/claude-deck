@@ -2,11 +2,13 @@
 //! native views of each screen (flowcharts, lineage, ERDs, reviews, row counts, documents,
 //! files, git changes), which open as workbench tabs through `on_show`.
 
+pub mod atlasview;
 pub mod board;
 pub mod draw;
 pub mod erdview;
 pub mod flowview;
 pub mod gitview;
+pub mod inspector;
 pub mod lineageview;
 pub mod planview;
 pub mod screens;
@@ -14,6 +16,8 @@ pub mod sequenceview;
 pub mod view;
 
 use crate::widgets::label;
+use view::Model as _;
+use view::Reaction;
 use adw::prelude::*;
 use claude_deck::canvas::store::{self, Kind, Session};
 use claude_deck::canvas::{dbml, flow, lineage, sequence};
@@ -99,7 +103,31 @@ pub struct CanvasPage {
     pub on_hide: Callback<dyn Fn(&str)>,
     /// A view's content was reloaded.
     pub on_changed: Callback<dyn Fn(&str)>,
+    /// Put text in the prompt of a session's Claude (session id, text).
+    pub on_ask: Callback<dyn Fn(&str, &str)>,
+    /// Newest agent activity already handed to the diagrams, per session.
+    act_seen: RefCell<HashMap<String, i64>>,
     me: RefCell<Weak<CanvasPage>>,
+}
+
+/// What a diagram widget does with the agent's tool use (stored on the widget).
+type ActivityFn = Rc<dyn Fn(&[store::Activity])>;
+const ACTIVITY_KEY: &str = "cc-deck-activity";
+
+fn set_activity_hook<M: view::Model>(d: &Rc<Diagram<M>>) {
+    let weak = Rc::downgrade(d);
+    let f: ActivityFn = Rc::new(move |a: &[store::Activity]| {
+        if let Some(d) = weak.upgrade() {
+            d.activity(a);
+        }
+    });
+    unsafe {
+        d.widget().set_data(ACTIVITY_KEY, f);
+    }
+}
+
+fn activity_hook(w: &gtk::Widget) -> Option<ActivityFn> {
+    unsafe { w.data::<ActivityFn>(ACTIVITY_KEY).map(|p| p.as_ref().clone()) }
 }
 
 fn ago(ms: i64) -> String {
@@ -156,6 +184,8 @@ impl CanvasPage {
             on_show: RefCell::new(None),
             on_hide: RefCell::new(None),
             on_changed: RefCell::new(None),
+            on_ask: RefCell::new(None),
+            act_seen: RefCell::new(HashMap::new()),
             me: RefCell::new(Weak::new()),
         });
         *page.me.borrow_mut() = Rc::downgrade(&page);
@@ -380,8 +410,8 @@ impl CanvasPage {
         let open: Vec<(String, String, String, i64)> =
             self.open.borrow().iter().map(|o| (o.key.clone(), o.sid.clone(), o.name.clone(), o.mtime)).collect();
         for (key, sid, name, mtime) in open {
-            if sid.is_empty() {
-                continue; // a file or changes tab
+            if sid.is_empty() || key.starts_with("atlas:") {
+                continue; // a file, changes or atlas tab
             }
             match sessions.iter().find(|s| s.meta.id == sid).and_then(|s| s.items.iter().find(|i| i.name == name)) {
                 Some(it) if it.mtime > mtime => self.reload(&sid, &name),
@@ -397,14 +427,63 @@ impl CanvasPage {
                 self.open_screen(sid, name, false);
             }
         }
+        self.dispatch_activity(&sessions);
         self.rebuild_explorer();
         changed
     }
 
-    fn on_open_fn(&self, cwd: String) -> screens::OpenFn {
+    /// Hand new tool activity of each session to its open diagrams (live highlights).
+    fn dispatch_activity(&self, sessions: &[Session]) {
+        let sids: HashSet<String> = self.open.borrow().iter().filter(|o| !o.sid.is_empty()).map(|o| o.sid.clone()).collect();
+        for sid in sids {
+            let Some(s) = sessions.iter().find(|s| s.meta.id == sid) else { continue };
+            let mut seen = self.act_seen.borrow_mut();
+            let Some(&since) = seen.get(&sid) else {
+                // first look: only what happens from now on
+                seen.insert(sid.clone(), store::now_ms());
+                continue;
+            };
+            let acts = store::read_activity(&s.dir, since);
+            let Some(last) = acts.iter().map(|a| a.ts).max() else { continue };
+            seen.insert(sid.clone(), last);
+            drop(seen);
+            let holders: Vec<gtk::Box> = self.open.borrow().iter().filter(|o| o.sid == sid).map(|o| o.holder.clone()).collect();
+            for h in holders {
+                let mut c = h.first_child();
+                while let Some(w) = c {
+                    if let Some(f) = activity_hook(&w) {
+                        f(&acts);
+                    }
+                    c = w.next_sibling();
+                }
+            }
+        }
+    }
+
+    /// The Claude terminal `pane` became current: show its session's newest screen.
+    /// Returns the tab key to reveal (without taking the keyboard from the terminal).
+    pub fn follow(&self, pane: &str) -> Option<String> {
+        let s = self.sessions.borrow().iter().filter(|s| s.meta.pane == pane && !s.items.is_empty()).max_by_key(|s| s.updated).cloned()?;
+        let newest = s.items.iter().max_by_key(|i| i.mtime)?.name.clone();
+        // a screen of that session already open stays as it is
+        if let Some(o) = self.open.borrow().iter().find(|o| o.sid == s.meta.id) {
+            return Some(o.key.clone());
+        }
+        self.open_screen(&s.meta.id, &newest, false);
+        Some(screen_key(&s.meta.id, &newest))
+    }
+
+    fn on_open_fn(&self, cwd: String, sid: String) -> screens::OpenFn {
         let me = self.me.borrow().clone();
         Rc::new(move |p: String, line: Option<u32>| {
             let Some(page) = me.upgrade() else { return };
+            if let Some(text) = p.strip_prefix(view::ASK) {
+                match page.on_ask.borrow().clone() {
+                    Some(f) if !sid.is_empty() => f(&sid, text),
+                    _ => page.toast("This diagram isn't tied to a Claude session"),
+                }
+                return;
+            }
             if p.starts_with("http://") || p.starts_with("https://") {
                 let win = page.explorer.root().and_then(|r| r.downcast::<gtk::Window>().ok());
                 gtk::UriLauncher::new(&p).launch(win.as_ref(), None::<&gio::Cancellable>, |_| {});
@@ -432,7 +511,7 @@ impl CanvasPage {
             Ok(t) => t,
             Err(e) => return (screens::error_page(&format!("{}: {e}", path.display())), mtime),
         };
-        let on_open = self.on_open_fn(s.meta.cwd.clone());
+        let on_open = self.on_open_fn(s.meta.cwd.clone(), s.meta.id.clone());
         let w = match Kind::of(name) {
             Some(Kind::Flow) => match flow::parse(&text) {
                 Ok(f) => flow_widget(f, on_open),
@@ -476,6 +555,11 @@ impl CanvasPage {
             Some(Kind::Markdown) => screens::markdown(&text),
             Some(Kind::Html) => screens::source(&text, "HTML screens open in your browser.", Some(path.clone())),
             Some(Kind::Plan) => planview::plan_view(&text, path.clone(), &s.dir, self.toast_fn()),
+            Some(Kind::Atlas) => {
+                let (p, _) = claude_deck::canvas::screens::parse_path(&text);
+                let p = if p.is_empty() { s.meta.cwd.clone() } else { p };
+                atlas_widget(screens::resolve(&s.meta.cwd, &p), Some(s.dir.clone()), on_open)
+            }
             None => screens::source(&text, "Unknown screen type.", None),
         };
         (w, mtime)
@@ -514,6 +598,8 @@ impl CanvasPage {
         let holder = Self::holder_with(&w);
         let touched = track_touch(&holder);
         self.open.borrow_mut().push(Open { key: key.clone(), holder: holder.clone(), sid: sid.into(), name: name.into(), mtime, touched });
+        // light up only what the agent does from now on
+        self.act_seen.borrow_mut().entry(sid.to_string()).or_insert_with(store::now_ms);
         let project = if s.meta.project.is_empty() { crate::model::last_component(&s.meta.cwd) } else { s.meta.project.clone() };
         self.show(Shown {
             key,
@@ -580,7 +666,7 @@ impl CanvasPage {
 
     pub fn open_file(&self, path: &Path, line: Option<u32>) {
         let key = format!("file:{}", path.display());
-        let on_open = self.on_open_fn(path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default());
+        let on_open = self.on_open_fn(path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), String::new());
         let w = screens::file(path, line, on_open);
         w.set_vexpand(true);
         let existing = self.open.borrow().iter().find(|o| o.key == key).map(|o| o.holder.clone());
@@ -611,6 +697,38 @@ impl CanvasPage {
             widget: holder.upcast(),
             focus: true,
         });
+    }
+
+    /// Code Atlas of a folder, with what Claude session `sid` (if any) wrote painted on it.
+    pub fn open_atlas(&self, dir: &Path, sid: Option<String>) {
+        let key = format!("atlas:{}", dir.display());
+        if self.reveal(&key, true) {
+            return;
+        }
+        let sid = sid.unwrap_or_default();
+        let session_dir = self.session(&sid).map(|s| s.dir.clone());
+        let on_open = self.on_open_fn(dir.to_string_lossy().to_string(), sid.clone());
+        let w = atlas_widget(dir.to_path_buf(), session_dir, on_open);
+        let holder = Self::holder_with(&w);
+        if !sid.is_empty() {
+            self.act_seen.borrow_mut().entry(sid.clone()).or_insert_with(store::now_ms);
+        }
+        self.open.borrow_mut().push(Open { key: key.clone(), holder: holder.clone(), sid, name: String::new(), mtime: 0, touched: Rc::new(Cell::new(false)) });
+        let name = crate::model::last_component(&dir.to_string_lossy());
+        self.show(Shown {
+            key,
+            title: format!("Atlas · {name}"),
+            icon: "view-grid-symbolic".into(),
+            tooltip: dir.to_string_lossy().to_string(),
+            crumb: format!("code atlas  ›  {name}"),
+            widget: holder.upcast(),
+            focus: true,
+        });
+    }
+
+    /// The newest canvas session of a terminal tab.
+    pub fn session_of_pane(&self, pane: &str) -> Option<String> {
+        self.sessions.borrow().iter().filter(|s| s.meta.pane == pane).max_by_key(|s| s.updated).map(|s| s.meta.id.clone())
     }
 
     /// Git changes of a folder, in a tab.
@@ -676,6 +794,7 @@ fn osd_box() -> gtk::Box {
 
 fn flow_widget(f: flow::Flow, on_open: screens::OpenFn) -> gtk::Widget {
     let has_groups = f.nodes.iter().any(|n| n.group);
+    let flows: Vec<String> = f.flows.iter().map(|x| x.name.clone()).collect();
     let d = Diagram::new(flowview::FlowModel::new(f), on_open);
     d.set_fit(0.85, None);
     let search = gtk::SearchEntry::new();
@@ -692,6 +811,32 @@ fn flow_widget(f: flow::Flow, on_open: screens::OpenFn) -> gtk::Widget {
         d.redraw();
     });
     d.tools.append(&search);
+    if !flows.is_empty() {
+        // business flows declared with `%% flow name: a > b > c`
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let pop = gtk::Popover::new();
+        pop.set_child(Some(&list));
+        for (k, name) in flows.iter().enumerate() {
+            let b = gtk::Button::with_label(&format!("▶  {name}"));
+            b.add_css_class("flat");
+            let dd = Rc::downgrade(&d);
+            let p = pop.clone();
+            b.connect_clicked(move |_| {
+                p.popdown();
+                if let Some(d) = dd.upgrade() {
+                    let r = d.model.borrow_mut().act(&format!("flow:{k}"));
+                    d.react(r);
+                }
+            });
+            list.append(&b);
+        }
+        let mb = gtk::MenuButton::new();
+        mb.set_label(&format!("Flows ({})", flows.len()));
+        mb.set_tooltip_text(Some("Step through a business flow"));
+        mb.set_popover(Some(&pop));
+        mb.add_css_class("osd-tools");
+        d.tools.append(&mb);
+    }
     if has_groups {
         let b = osd_box();
         let ex = tool_button("view-fullscreen-symbolic", "Expand all groups");
@@ -709,12 +854,14 @@ fn flow_widget(f: flow::Flow, on_open: screens::OpenFn) -> gtk::Widget {
         }
         d.tools.append(&b);
     }
-    let hint = label("Click a node to trace it · click a group title to fold · drag to pan · Ctrl+scroll to zoom", &["caption", "dim-label"]);
+    let hint = label("Click a node for its links and impact · click a group title to fold · Esc clears · wheel zooms, drag pans", &["caption", "dim-label"]);
     hint.set_valign(gtk::Align::End);
     hint.set_halign(gtk::Align::Start);
     hint.set_margin_start(14);
     hint.set_margin_bottom(18);
     d.root.add_overlay(&hint);
+    snapshot_act(&d);
+    set_activity_hook(&d);
     keep(&d.root, d.clone());
     d.widget()
 }
@@ -722,12 +869,27 @@ fn flow_widget(f: flow::Flow, on_open: screens::OpenFn) -> gtk::Widget {
 fn lineage_widget(l: lineage::Lineage, on_open: screens::OpenFn) -> gtk::Widget {
     let title = l.title.clone();
     let has_cols = l.nodes.iter().any(|n| !n.columns.is_empty());
+    let has_jobs = l.folded().0.iter().any(|h| *h);
     let d = Diagram::new(lineageview::LineageModel::new(l), on_open);
     let anchor = d.model.borrow().focus_center();
     d.set_fit(0.62, anchor);
     if !title.is_empty() {
         let t = label(&title, &["heading", "osd-title"]);
         d.tools.append(&t);
+    }
+    if has_jobs {
+        let b = gtk::ToggleButton::with_label("Jobs on links");
+        b.set_active(true);
+        b.set_tooltip_text(Some("Draw notebooks and jobs as labels on the links they sit on"));
+        b.add_css_class("osd-tools");
+        let dd = Rc::downgrade(&d);
+        b.connect_toggled(move |_| {
+            if let Some(d) = dd.upgrade() {
+                let r = d.model.borrow_mut().act("fold");
+                d.react(r);
+            }
+        });
+        d.tools.append(&b);
     }
     if has_cols {
         let b = osd_box();
@@ -746,12 +908,13 @@ fn lineage_widget(l: lineage::Lineage, on_open: screens::OpenFn) -> gtk::Widget 
         }
         d.tools.append(&b);
     }
-    let hint = label("Point at an entity to see its upstream and downstream · click a column to trace it", &["caption", "dim-label"]);
+    let hint = label("Click an entity for its upstream, downstream and impact · click a column to trace it · Esc clears", &["caption", "dim-label"]);
     hint.set_valign(gtk::Align::End);
     hint.set_halign(gtk::Align::Start);
     hint.set_margin_start(14);
     hint.set_margin_bottom(18);
     d.root.add_overlay(&hint);
+    snapshot_act(&d);
     keep(&d.root, d.clone());
     d.widget()
 }
@@ -777,14 +940,80 @@ fn erd_widget(e: dbml::Erd, pos: PathBuf, on_open: screens::OpenFn) -> gtk::Widg
         }
     });
     d.tools.append(&reset);
-    let hint = label("Drag tables (or a group's title) to arrange · point at a column or line to follow a relation", &["caption", "dim-label"]);
+    let hint = label("Click a table or a key column to focus it · Shift+click a second table for the JOIN path · drag to arrange", &["caption", "dim-label"]);
     hint.set_valign(gtk::Align::End);
     hint.set_halign(gtk::Align::Start);
     hint.set_margin_start(14);
     hint.set_margin_bottom(18);
     d.root.add_overlay(&hint);
+    snapshot_act(&d);
     keep(&d.root, d.clone());
     d.widget()
+}
+
+fn atlas_widget(root: PathBuf, session: Option<PathBuf>, on_open: screens::OpenFn) -> gtk::Widget {
+    let d = Diagram::new(atlasview::AtlasModel::new(root, session), on_open);
+    d.set_fit(0.7, None);
+    let weak = Rc::downgrade(&d);
+    d.model.borrow_mut().set_on_done(Rc::new(move || {
+        if let Some(d) = weak.upgrade() {
+            d.refresh_panel();
+        }
+    }));
+    let b = osd_box();
+    let up = tool_button("go-up-symbolic", "Up one level (Esc)");
+    let tour = tool_button("media-playback-start-symbolic", "Reading tour of what Claude changed");
+    let home = tool_button("go-home-symbolic", "Whole code base");
+    b.append(&home);
+    b.append(&up);
+    b.append(&tour);
+    for (btn, a) in [(home, "module:"), (up, "up"), (tour, "tour")] {
+        let dd = Rc::downgrade(&d);
+        btn.connect_clicked(move |_| {
+            if let Some(d) = dd.upgrade() {
+                let r = if a == "module:" {
+                    let mut r = d.model.borrow_mut().act("up");
+                    while matches!(r, Reaction::Refit) {
+                        r = d.model.borrow_mut().act("up");
+                    }
+                    Reaction::Refit
+                } else {
+                    d.model.borrow_mut().act(a)
+                };
+                d.react(r);
+            }
+        });
+    }
+    d.tools.append(&label("Code Atlas", &["heading", "osd-title"]));
+    d.tools.append(&b);
+    let hint = label("Double-click to zoom in · Esc to go up · coloured edges show what Claude wrote this session", &["caption", "dim-label"]);
+    hint.set_valign(gtk::Align::End);
+    hint.set_halign(gtk::Align::Start);
+    hint.set_margin_start(14);
+    hint.set_margin_bottom(18);
+    d.root.add_overlay(&hint);
+    d.refresh_panel();
+    snapshot_act(&d);
+    set_activity_hook(&d);
+    keep(&d.root, d.clone());
+    d.widget()
+}
+
+/// Development aid: `CC_DECK_SNAPSHOT_ACT=select:0;join:6` (`Model::act` actions, `;`-separated) selects something
+/// in a snapshot run, so the selection and the side panel can be checked in a PNG.
+fn snapshot_act<M: view::Model>(d: &Rc<Diagram<M>>) {
+    if std::env::var_os("CC_DECK_SNAPSHOT").is_none() {
+        return;
+    }
+    let Ok(acts) = std::env::var("CC_DECK_SNAPSHOT_ACT") else { return };
+    // once the view has its size, so centring on the selection works
+    let d = d.clone();
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+        for a in acts.split(';') {
+            let r = d.model.borrow_mut().act(a);
+            d.react(r);
+        }
+    });
 }
 
 /// Tie an Rc to a widget's lifetime (the widget owns its controller state).

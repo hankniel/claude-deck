@@ -3,7 +3,8 @@
 //! Supported: `flowchart|graph LR|RL|TB|TD|BT`, node shapes `[] () ([]) [[]] [()] (()) {} {{}}
 //! [//] >]`, chains `a --> b --> c`, `a & b --> c`, edge kinds `--> --- -.-> ==> ~~~`, labels
 //! `-->|text|` and `-- text -->`, `subgraph id [title] … end`, `classDef`, `class`, `:::cls`,
-//! `style`, `click id "path[:line]|url" "tip"`, and `%% collapsed: a, b` (or `*`).
+//! `style`, `click id "path[:line]|url" "tip"`, `%% collapsed: a, b` (or `*`), and business
+//! flows to step through: `%% flow Checkout: web > api > orders, orders > db`.
 
 use super::layout::Dir;
 use std::collections::HashMap;
@@ -108,6 +109,115 @@ pub struct Flow {
     pub class_defs: HashMap<String, Style>,
     /// Group ids to start closed; "*" closes all.
     pub collapsed: Vec<String>,
+    /// Named paths through the diagram (`%% flow name: a > b > c, c > d`).
+    pub flows: Vec<NamedFlow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamedFlow {
+    pub name: String,
+    /// Steps as (from id, to id), in order.
+    pub steps: Vec<(String, String)>,
+}
+
+/// What an architecture box stands for, guessed from its words and shape (or a class named
+/// after the kind: `api:::gateway`). `Generic` keeps the plain flowchart look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Generic,
+    Service,
+    Gateway,
+    Ui,
+    User,
+    Job,
+    Db,
+    Cache,
+    Queue,
+    Storage,
+    Model,
+    External,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Generic => "node",
+            Kind::Service => "service",
+            Kind::Gateway => "gateway",
+            Kind::Ui => "ui",
+            Kind::User => "user",
+            Kind::Job => "job",
+            Kind::Db => "database",
+            Kind::Cache => "cache",
+            Kind::Queue => "queue",
+            Kind::Storage => "storage",
+            Kind::Model => "model",
+            Kind::External => "external",
+        }
+    }
+
+    fn from_name(s: &str) -> Option<Kind> {
+        Some(match s.to_ascii_lowercase().as_str() {
+            "service" | "svc" => Kind::Service,
+            "gateway" | "api" => Kind::Gateway,
+            "ui" | "frontend" | "web" => Kind::Ui,
+            "user" | "actor" => Kind::User,
+            "job" | "worker" | "cron" => Kind::Job,
+            "db" | "database" => Kind::Db,
+            "cache" => Kind::Cache,
+            "queue" | "topic" | "stream" => Kind::Queue,
+            "storage" | "bucket" => Kind::Storage,
+            "model" | "ml" | "llm" => Kind::Model,
+            "external" | "ext" | "saas" => Kind::External,
+            _ => return None,
+        })
+    }
+
+    /// Guess from a label (and id) and the Mermaid shape.
+    pub fn guess(label: &str, id: &str, shape: Shape) -> Kind {
+        let text = format!("{} {}", label, id).to_lowercase();
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        let has = |ks: &[&str]| ks.iter().any(|k| if k.contains(' ') { text.contains(k) } else { words.contains(k) });
+        if has(&["redis", "cache", "memcache", "memcached", "varnish"]) {
+            return Kind::Cache;
+        }
+        if has(&["kafka", "queue", "sqs", "sns", "pubsub", "rabbitmq", "rabbit", "topic", "kinesis", "eventbridge", "nats", "event bus", "message bus"]) {
+            return Kind::Queue;
+        }
+        if shape == Shape::Cylinder
+            || has(&[
+                "db", "database", "postgres", "postgresql", "mysql", "mariadb", "mongo", "mongodb", "dynamodb", "dynamo", "sqlite", "warehouse",
+                "snowflake", "bigquery", "redshift", "clickhouse", "cassandra", "lakehouse", "elasticsearch", "opensearch",
+            ])
+        {
+            return Kind::Db;
+        }
+        if has(&["s3", "gcs", "bucket", "storage", "blob", "volume", "filesystem", "data lake"]) {
+            return Kind::Storage;
+        }
+        if has(&["llm", "claude", "gpt", "openai", "anthropic", "inference", "ml model", "embedding", "embeddings"]) {
+            return Kind::Model;
+        }
+        if has(&["job", "jobs", "cron", "worker", "workers", "batch", "scheduler", "airflow", "dag", "etl", "consumer", "celery", "lambda"]) {
+            return Kind::Job;
+        }
+        if has(&["gateway", "api", "router", "nginx", "proxy", "ingress", "load balancer", "lb", "graphql", "grpc", "rest"]) {
+            return Kind::Gateway;
+        }
+        if has(&["web", "ui", "frontend", "browser", "mobile", "ios", "android", "spa", "dashboard", "nextjs", "react"]) {
+            return Kind::Ui;
+        }
+        if has(&["user", "users", "customer", "customers", "client", "admin", "actor", "person"]) {
+            return Kind::User;
+        }
+        if has(&["external", "third party", "3rd party", "stripe", "paypal", "slack", "github", "twilio", "sendgrid", "saas", "vendor", "partner"]) {
+            return Kind::External;
+        }
+        if has(&["service", "svc", "server", "backend", "microservice", "app", "auth", "billing", "payments", "orders", "search", "notification", "notifications"]) {
+            return Kind::Service;
+        }
+        Kind::Generic
+    }
 }
 
 impl Flow {
@@ -128,6 +238,37 @@ impl Flow {
             s.merge(st);
         }
         s
+    }
+
+    /// The node's architecture kind: a class named after a kind wins, then the guess.
+    pub fn kind_of(&self, i: usize) -> Kind {
+        let n = &self.nodes[i];
+        if n.group {
+            return Kind::Generic;
+        }
+        n.classes.iter().find_map(|c| Kind::from_name(c)).unwrap_or_else(|| Kind::guess(&n.label, &n.id, n.shape))
+    }
+
+    /// A dotted link, or one whose label says it is an event (publish, consume…).
+    pub fn is_async(&self, k: usize) -> bool {
+        let e = &self.edges[k];
+        if e.kind == EdgeKind::Dotted {
+            return true;
+        }
+        let l = e.label.to_lowercase();
+        ["publish", "emit", "event", "consume", "subscribe", "async", "enqueue", "notify", "webhook"].iter().any(|w| l.contains(w))
+    }
+
+    /// Edge index of each step of flow `f` (None for a step with no such edge).
+    pub fn flow_edges(&self, f: usize) -> Vec<Option<usize>> {
+        self.flows[f]
+            .steps
+            .iter()
+            .map(|(a, b)| {
+                let (a, b) = (self.index(a)?, self.index(b)?);
+                self.edges.iter().position(|e| e.from == a && e.to == b).or_else(|| self.edges.iter().position(|e| e.from == b && e.to == a))
+            })
+            .collect()
     }
 
     pub fn starts_collapsed(&self, i: usize) -> bool {
@@ -160,7 +301,7 @@ pub fn clean_label(raw: &str) -> String {
         }
     }
     let mut s = t.replace("#quot;", "\"");
-    for br in ["<br/>", "<br />", "<br>", "<BR>", "<BR/>"] {
+    for br in ["<br/>", "<br />", "<br>", "<BR>", "<BR/>", "\\n"] {
         s = s.replace(br, "\n");
     }
     s.replace("**", "").trim().to_string()
@@ -518,7 +659,7 @@ pub fn parse(text: &str) -> Result<Flow, Error> {
         i += 1;
     }
     let mut b = Builder {
-        flow: Flow { dir: Dir::TB, nodes: vec![], edges: vec![], class_defs: HashMap::new(), collapsed: vec![] },
+        flow: Flow { dir: Dir::TB, nodes: vec![], edges: vec![], class_defs: HashMap::new(), collapsed: vec![], flows: vec![] },
         frames: vec![(None, vec![])],
         claimed: vec![],
     };
@@ -534,6 +675,15 @@ pub fn parse(text: &str) -> Result<Flow, Error> {
             let c = c.trim();
             if let Some(rest) = c.strip_prefix("collapsed").map(|r| r.trim_start()).and_then(|r| r.strip_prefix(':')) {
                 b.flow.collapsed.extend(rest.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+            } else if let Some((name, path)) = c.strip_prefix("flow ").and_then(|r| r.rsplit_once(':')) {
+                let mut steps = vec![];
+                for chain in path.split(',') {
+                    let ids: Vec<String> = chain.split('>').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                    steps.extend(ids.windows(2).map(|w| (w[0].clone(), w[1].clone())));
+                }
+                if !steps.is_empty() {
+                    b.flow.flows.push(NamedFlow { name: name.trim().to_string(), steps });
+                }
             }
             continue;
         }
@@ -657,6 +807,36 @@ pub fn parse(text: &str) -> Result<Flow, Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kinds_flows_and_async() {
+        let f = super::parse(
+            "flowchart LR\n\
+             %% flow Checkout: web > gw > orders, orders > pg\n\
+             web[Web app] --> gw[API gateway]\n\
+             gw --> orders[orders service]\n\
+             orders --> pg[(Postgres)]\n\
+             orders -->|publish order.created| k[Kafka]\n\
+             orders --> r[Redis\\nquote cache]\n\
+             d{Paid?} --> x[Retry]:::job",
+        )
+        .unwrap();
+        use super::Kind::*;
+        let kind = |id: &str| f.kind_of(f.index(id).unwrap());
+        assert_eq!(
+            [kind("web"), kind("gw"), kind("orders"), kind("pg"), kind("k"), kind("r"), kind("d"), kind("x")],
+            [Ui, Gateway, Service, Db, Queue, Cache, Generic, Job]
+        );
+        assert_eq!(f.nodes[f.index("r").unwrap()].label, "Redis\nquote cache");
+        assert_eq!(f.flows.len(), 1);
+        assert_eq!(f.flows[0].name, "Checkout");
+        let steps = f.flow_edges(0);
+        assert_eq!(steps.len(), 3);
+        assert!(steps.iter().all(|s| s.is_some()));
+        let pub_edge = f.edges.iter().position(|e| e.label.starts_with("publish")).unwrap();
+        assert!(f.is_async(pub_edge));
+        assert!(!f.is_async(steps[0].unwrap()));
+    }
+
     use super::*;
 
     #[test]

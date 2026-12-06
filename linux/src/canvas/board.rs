@@ -44,7 +44,7 @@ impl Board {
         content.set_margin_bottom(28);
         content.set_margin_start(24);
         content.set_margin_end(24);
-        let clamp = adw::Clamp::builder().maximum_size(980).tightening_threshold(760).child(&content).build();
+        let clamp = adw::Clamp::builder().maximum_size(1320).tightening_threshold(900).child(&content).build();
         let root = gtk::ScrolledWindow::new();
         root.set_hscrollbar_policy(gtk::PolicyType::Never);
         root.set_child(Some(&clamp));
@@ -123,9 +123,12 @@ impl Board {
 
     fn task_row(&self, o: &Objective, t: &Task) -> gtk::Widget {
         let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let state_btn = gtk::Button::with_label(glyph(&t.state));
+        row.add_css_class("task-row");
+        row.add_css_class(&format!("row-{}", t.state));
+        let h = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let state_btn = gtk::Button::with_label(&format!("{} {}", glyph(&t.state), t.state));
         state_btn.add_css_class("flat");
+        state_btn.add_css_class("task-pill");
         state_btn.add_css_class("task-state");
         state_btn.add_css_class(&format!("task-{}", t.state));
         state_btn.set_tooltip_text(Some(&format!("{} — click for {}", t.state, next_state(&t.state))));
@@ -232,7 +235,13 @@ impl Board {
         head.append(&status);
         card.append(&head);
         let frac = if o.tasks.is_empty() { 0.0 } else { o.done() as f64 / o.tasks.len() as f64 };
-        card.append(&widgets::thin_bar(frac * 100.0, widgets::ACCENT, 5));
+        let pr = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let bar = widgets::thin_bar(frac * 100.0, widgets::ACCENT, 6);
+        bar.set_hexpand(true);
+        bar.set_valign(gtk::Align::Center);
+        pr.append(&bar);
+        pr.append(&label(&format!("{:.0}%", frac * 100.0), &["board-pct", "numeric"]));
+        card.append(&pr);
         for t in &o.tasks {
             card.append(&self.task_row(o, t));
         }
@@ -265,11 +274,29 @@ impl Board {
         card.upcast()
     }
 
+    fn stat(n: &str, cap: &str, tone: &str) -> gtk::Widget {
+        let t = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        t.add_css_class("board-stat");
+        if !tone.is_empty() {
+            t.add_css_class(tone);
+        }
+        t.set_hexpand(true);
+        t.append(&label(n, &["board-stat-n", "numeric"]));
+        t.append(&label(cap, &["board-stat-cap"]));
+        t.upcast()
+    }
+
     fn render(&self) {
         while let Some(c) = self.content.first_child() {
             self.content.remove(&c);
         }
         let sessions = self.sessions.borrow().clone();
+        let objs = objectives::list();
+        let (active, rest): (Vec<&Objective>, Vec<&Objective>) = objs.iter().partition(|o| o.status != "done");
+        let waiting: Vec<&Session> = sessions.iter().filter(|s| s.needs_you()).collect();
+        let running = sessions.iter().filter(|s| s.state.state == "running").count();
+        let (done, total) = active.iter().fold((0, 0), |(d, t), o| (d + o.done(), t + o.tasks.len()));
+
         let head = gtk::Box::new(gtk::Orientation::Vertical, 2);
         head.append(&label("Board", &["dash-title"]));
         head.append(&label(
@@ -277,47 +304,45 @@ impl Board {
             &["dim-label"],
         ));
         self.content.append(&head);
+        let stats = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        stats.append(&Self::stat(&active.len().to_string(), "active objectives", ""));
+        stats.append(&Self::stat(&running.to_string(), "sessions running", "good"));
+        stats.append(&Self::stat(&waiting.len().to_string(), "need you", if waiting.is_empty() { "" } else { "warn" }));
+        stats.append(&Self::stat(&format!("{done}/{total}"), "tasks done", ""));
+        self.content.append(&stats);
 
-        let waiting: Vec<&Session> = sessions.iter().filter(|s| s.needs_you()).collect();
+        // two columns: objectives | sessions
+        let cols = gtk::Box::new(gtk::Orientation::Horizontal, 22);
+        let main = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        main.set_hexpand(true);
+        let side = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        side.set_width_request(330);
+        side.add_css_class("board-side");
+        cols.append(&main);
+        cols.append(&side);
+        self.content.append(&cols);
+
         if !waiting.is_empty() {
             let sec = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            sec.append(&label(&format!("Needs you ({})", waiting.len()), &["heading", "warning"]));
+            sec.append(&label(&format!("Needs you ({})", waiting.len()), &["board-h", "warning"]));
             for s in waiting {
-                sec.append(&self.session_chip(s));
+                let c = self.session_chip(s);
+                c.add_css_class("needs-card");
+                sec.append(&c);
             }
-            self.content.append(&sec);
+            main.append(&sec);
         }
-
-        let objs = objectives::list();
-        let (active, rest): (Vec<&Objective>, Vec<&Objective>) = objs.iter().partition(|o| o.status != "done");
+        main.append(&label("Objectives", &["board-h"]));
         if objs.is_empty() {
             let e = label(
                 "No objectives yet. An agent starts one with `claude-deck canvas attach <session dir> <slug> \"Title\"`, or create the file ~/.local/share/claude-deck/canvas/objectives/<slug>.md yourself.",
                 &["dim-label"],
             );
             e.set_wrap(true);
-            self.content.append(&e);
+            main.append(&e);
         }
         for o in active {
-            self.content.append(&self.objective_card(o, &sessions));
-        }
-
-        let live: Vec<&Session> = sessions
-            .iter()
-            .filter(|s| s.meta.objective.is_empty() && !s.state.state.is_empty() && s.state.state != "ended" && !s.needs_you())
-            .collect();
-        if !live.is_empty() {
-            let sec = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            sec.append(&label("Other sessions", &["heading"]));
-            let flow = gtk::FlowBox::new();
-            flow.set_selection_mode(gtk::SelectionMode::None);
-            flow.set_max_children_per_line(2);
-            flow.set_column_spacing(6);
-            for s in live {
-                flow.insert(&self.session_chip(s), -1);
-            }
-            sec.append(&flow);
-            self.content.append(&sec);
+            main.append(&self.objective_card(o, &sessions));
         }
         if !rest.is_empty() {
             let exp = gtk::Expander::new(Some(&format!("Done ({})", rest.len())));
@@ -327,7 +352,26 @@ impl Board {
                 v.append(&self.objective_card(o, &sessions));
             }
             exp.set_child(Some(&v));
-            self.content.append(&exp);
+            main.append(&exp);
+        }
+
+        // live sessions, grouped by what they are doing
+        side.append(&label("Sessions", &["board-h"]));
+        let groups = [("running", "Running"), ("idle", "Your turn"), ("waiting", "Waiting for you")];
+        let mut any = false;
+        for (state, title) in groups {
+            let list: Vec<&Session> = sessions.iter().filter(|s| s.state.state == state).collect();
+            if list.is_empty() {
+                continue;
+            }
+            any = true;
+            side.append(&label(&format!("{title} · {}", list.len()), &["board-sub"]));
+            for s in list {
+                side.append(&self.session_chip(s));
+            }
+        }
+        if !any {
+            side.append(&label("No agent sessions running.", &["dim-label"]));
         }
     }
 }

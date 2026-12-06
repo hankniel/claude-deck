@@ -94,6 +94,117 @@ impl Erd {
         let ty = unquote(ty);
         self.enums.iter().any(|e| e.name == ty || e.name.rsplit('.').next() == Some(ty.as_str()))
     }
+
+    /// Tables linked to `t` by a ref (either direction), without `t` itself.
+    pub fn neighbours(&self, t: usize) -> Vec<usize> {
+        let mut out: Vec<usize> = self
+            .refs
+            .iter()
+            .filter_map(|r| if r.from.0 == t { Some(r.to.0) } else if r.to.0 == t { Some(r.from.0) } else { None })
+            .filter(|&n| n != t)
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The shortest chain of refs that joins table `a` to table `b` (refs walked either way),
+    /// as ref indices in walking order. `Some(vec![])` when a == b.
+    pub fn join_path(&self, a: usize, b: usize) -> Option<Vec<usize>> {
+        let n = self.tables.len();
+        if a >= n || b >= n {
+            return None;
+        }
+        let mut prev: Vec<Option<(usize, usize)>> = vec![None; n]; // (previous table, ref)
+        let mut seen = vec![false; n];
+        seen[a] = true;
+        let mut queue = std::collections::VecDeque::from([a]);
+        while let Some(u) = queue.pop_front() {
+            if u == b {
+                break;
+            }
+            for (k, r) in self.refs.iter().enumerate() {
+                let v = if r.from.0 == u { r.to.0 } else if r.to.0 == u { r.from.0 } else { continue };
+                if !seen[v] {
+                    seen[v] = true;
+                    prev[v] = Some((u, k));
+                    queue.push_back(v);
+                }
+            }
+        }
+        if !seen[b] {
+            return None;
+        }
+        let mut path = vec![];
+        let mut cur = b;
+        while let Some((p, k)) = prev[cur] {
+            path.push(k);
+            cur = p;
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// Tables visited by a join path starting at `a`, in order (a first).
+    pub fn join_tables(&self, a: usize, path: &[usize]) -> Vec<usize> {
+        let mut out = vec![a];
+        let mut cur = a;
+        for &k in path {
+            let r = &self.refs[k];
+            cur = if r.from.0 == cur { r.to.0 } else { r.from.0 };
+            out.push(cur);
+        }
+        out
+    }
+
+    /// Tables a join path enters from their "many" side: each multiplies the row count.
+    pub fn join_fan_out(&self, a: usize, path: &[usize]) -> Vec<usize> {
+        let mut out = vec![];
+        let mut cur = a;
+        for &k in path {
+            let r = &self.refs[k];
+            let (next, card) = if r.from.0 == cur { (r.to.0, r.to_card) } else { (r.from.0, r.from_card) };
+            if card == Card::Many {
+                out.push(next);
+            }
+            cur = next;
+        }
+        out
+    }
+
+    /// `SELECT … FROM a JOIN …` along a join path, with short unique aliases.
+    pub fn join_sql(&self, a: usize, path: &[usize]) -> String {
+        let tables = self.join_tables(a, path);
+        let mut aliases: Vec<String> = vec![];
+        let alias_of = |t: usize, taken: &[String]| -> String {
+            let short = self.tables[t].split_name().1;
+            let base: String = short.split(['_', '-', ' ']).filter_map(|w| w.chars().next()).collect::<String>().to_lowercase();
+            let base = if base.is_empty() { "t".to_string() } else { base };
+            let mut cand = base.clone();
+            let mut i = 2;
+            while taken.contains(&cand) {
+                cand = format!("{base}{i}");
+                i += 1;
+            }
+            cand
+        };
+        let mut by_table: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+        for &t in &tables {
+            if !by_table.contains_key(&t) {
+                let al = alias_of(t, &aliases);
+                aliases.push(al.clone());
+                by_table.insert(t, al);
+            }
+        }
+        let col = |(t, c): (usize, usize)| format!("{}.{}", by_table[&t], self.tables[t].columns[c].name);
+        let mut sql = format!("SELECT *\nFROM {} {}", self.tables[a].name, by_table[&a]);
+        for (i, &k) in path.iter().enumerate() {
+            let r = &self.refs[k];
+            let next = tables[i + 1];
+            sql.push_str(&format!("\nJOIN {} {} ON {} = {}", self.tables[next].name, by_table[&next], col(r.from), col(r.to)));
+        }
+        sql
+    }
 }
 
 pub fn unquote(s: &str) -> String {
@@ -142,6 +253,88 @@ fn split_top(s: &str, sep: char) -> Vec<String> {
 }
 
 /// Remove comments and fold ''' multi-line strings into single-line '…' strings.
+/// Spread one-line blocks over lines, as the parser reads them: `Enum s { a b c }` becomes
+/// `Enum s {`, `a`, `b`, `c`, `}`. Enum values and group members split on spaces and commas
+/// (a `[…]` stays with its value); any other block keeps its body as one line.
+fn split_inline_blocks(lines: Vec<(usize, String)>) -> Vec<(usize, String)> {
+    // byte offsets of '{' and '}' outside quotes and brackets
+    fn braces(l: &str) -> Vec<(usize, char)> {
+        let (mut quote, mut depth, mut out) = (None::<char>, 0i32, vec![]);
+        for (i, c) in l.char_indices() {
+            match (quote, c) {
+                (Some(q), _) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '\'' | '"' | '`') => quote = Some(c),
+                (None, '[') => depth += 1,
+                (None, ']') => depth -= 1,
+                (None, '{' | '}') if depth == 0 => out.push((i, c)),
+                _ => {}
+            }
+        }
+        out
+    }
+    fn words(body: &str) -> Vec<String> {
+        let (mut out, mut cur, mut quote, mut depth) = (Vec::<String>::new(), String::new(), None::<char>, 0i32);
+        for c in body.chars() {
+            match (quote, c) {
+                (Some(q), _) if c == q => {
+                    quote = None;
+                    cur.push(c);
+                }
+                (Some(_), _) => cur.push(c),
+                (None, '\'' | '"' | '`') => {
+                    quote = Some(c);
+                    cur.push(c);
+                }
+                (None, '[') => {
+                    depth += 1;
+                    if depth == 1 && cur.trim().is_empty() {
+                        // settings belong to the previous value
+                        cur = out.pop().map(|p| p + " ").unwrap_or_default();
+                    }
+                    cur.push(c);
+                }
+                (None, ']') => {
+                    depth -= 1;
+                    cur.push(c);
+                }
+                (None, ' ' | '\t' | ',') if depth == 0 => {
+                    if !cur.trim().is_empty() {
+                        out.push(cur.trim().to_string());
+                    }
+                    cur.clear();
+                }
+                _ => cur.push(c),
+            }
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur.trim().to_string());
+        }
+        out
+    }
+    let mut out = vec![];
+    for (no, l) in lines {
+        let b = braces(&l);
+        let inline = b.len() == 2 && b[0].1 == '{' && b[1].1 == '}' && l[b[0].0 + 1..b[1].0].trim() != "";
+        if !inline {
+            out.push((no, l));
+            continue;
+        }
+        let (open, close) = (b[0].0, b[1].0);
+        let head = l[..=open].trim().to_string();
+        let body = l[open + 1..close].trim();
+        let kw = head.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        out.push((no, head));
+        if kw == "enum" || kw == "tablegroup" {
+            out.extend(words(body).into_iter().map(|w| (no, w)));
+        } else {
+            out.push((no, body.to_string()));
+        }
+        out.push((no, l[close..].trim().to_string()));
+    }
+    out
+}
+
 fn clean_lines(text: &str) -> Vec<(usize, String)> {
     #[derive(PartialEq)]
     enum St {
@@ -347,7 +540,7 @@ fn cards(op: &str) -> (Card, Card) {
 
 pub fn parse(text: &str) -> Erd {
     let mut erd = Erd::default();
-    let lines = clean_lines(text);
+    let lines = split_inline_blocks(clean_lines(text));
     let mut refs: Vec<PendingRef> = vec![];
     let mut group_members: Vec<(usize, Vec<String>)> = vec![];
     let mut i = 0;
@@ -586,6 +779,49 @@ pub fn parse(text: &str) -> Erd {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_line_blocks() {
+        let e = parse(
+            "Table users { id int [pk] }\n\
+             Table orders {\n id int [pk]\n status order_status\n user_id int [ref: > users.id]\n}\n\
+             Enum order_status { new, paid [note: 'money in'] cancelled }\n\
+             TableGroup sales [color: #10b981] { orders users }",
+        );
+        assert!(e.errors.is_empty(), "{:?}", e.errors);
+        assert_eq!(e.tables.len(), 2);
+        assert!(e.tables[0].columns[0].pk);
+        assert_eq!(e.enums.len(), 1);
+        assert_eq!(e.enums[0].values, vec!["new", "paid", "cancelled"]);
+        assert_eq!(e.groups.len(), 1);
+        assert_eq!(e.groups[0].tables.len(), 2);
+        assert_eq!(e.refs.len(), 1);
+    }
+
+    #[test]
+    fn join_path_sql_and_fan_out() {
+        let e = parse(
+            "Table users {\n id int [pk]\n}\n\
+             Table orders {\n id int [pk]\n user_id int [ref: > users.id]\n}\n\
+             Table order_items {\n order_id int [ref: > orders.id]\n sku text [ref: > products.sku]\n}\n\
+             Table products {\n sku text [pk]\n}\n\
+             Table lonely {\n id int\n}",
+        );
+        let (u, p, l) = (e.table("users").unwrap(), e.table("products").unwrap(), e.table("lonely").unwrap());
+        let path = e.join_path(u, p).unwrap();
+        assert_eq!(path.len(), 3);
+        assert_eq!(e.join_tables(u, &path), vec![u, e.table("orders").unwrap(), e.table("order_items").unwrap(), p]);
+        assert_eq!(
+            e.join_sql(u, &path),
+            "SELECT *\nFROM users u\nJOIN orders o ON o.user_id = u.id\nJOIN order_items oi ON oi.order_id = o.id\nJOIN products p ON oi.sku = p.sku"
+        );
+        // users → orders and orders → order_items each multiply rows; order_items → products doesn't
+        assert_eq!(e.join_fan_out(u, &path), vec![e.table("orders").unwrap(), e.table("order_items").unwrap()]);
+        assert!(e.join_fan_out(p, &e.join_path(p, u).unwrap()).contains(&e.table("order_items").unwrap()));
+        assert_eq!(e.join_path(u, l), None);
+        assert_eq!(e.join_path(u, u), Some(vec![]));
+        assert_eq!(e.neighbours(e.table("orders").unwrap()), vec![u, e.table("order_items").unwrap()]);
+    }
+
     use super::*;
 
     const EX: &str = r#"

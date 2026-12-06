@@ -63,6 +63,8 @@ pub enum Kind {
     Plan,
     Html,
     Markdown,
+    /// Code Atlas of a folder (the file holds its path).
+    Atlas,
 }
 
 impl Kind {
@@ -79,6 +81,7 @@ impl Kind {
             "plan" => Kind::Plan,
             "html" => Kind::Html,
             "md" => Kind::Markdown,
+            "atlas" => Kind::Atlas,
             _ => return None,
         })
     }
@@ -94,6 +97,7 @@ impl Kind {
             Kind::Open => "folder-open-symbolic",
             Kind::Plan => "view-list-bullet-symbolic",
             Kind::Html => "web-browser-symbolic",
+            Kind::Atlas => "view-grid-symbolic",
         }
     }
 }
@@ -289,6 +293,57 @@ pub fn read_events(dir: &Path) -> Vec<Event> {
         .collect()
 }
 
+/// A file the agent touched with a tool (hook PostToolUse), for live highlights.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Activity {
+    pub ts: i64,
+    pub tool: String,
+    pub path: String,
+}
+
+impl Activity {
+    /// Did the tool change the file (rather than read it)?
+    pub fn writes(&self) -> bool {
+        matches!(self.tool.as_str(), "Edit" | "Write" | "MultiEdit" | "NotebookEdit")
+    }
+
+    /// From a PostToolUse hook input: the tool and the file or folder it worked on.
+    pub fn from_hook(input: &Value, ts: i64) -> Option<Activity> {
+        let tool = json_str(input, "tool_name");
+        let ti = input.get("tool_input")?;
+        let path = ["file_path", "notebook_path", "path"].iter().find_map(|k| ti.get(*k).and_then(|v| v.as_str())).unwrap_or("");
+        if tool.is_empty() || path.is_empty() {
+            return None;
+        }
+        let cwd = json_str(input, "cwd");
+        let path = if Path::new(path).is_absolute() || cwd.is_empty() { path.to_string() } else { format!("{}/{path}", cwd.trim_end_matches('/')) };
+        Some(Activity { ts, tool, path })
+    }
+}
+
+/// Append to the session's activity log, keeping only its recent end.
+pub fn append_activity(dir: &Path, a: &Activity) -> Result<()> {
+    let file = dir.join("activity");
+    if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > 64 * 1024 {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let keep: Vec<&str> = text.lines().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect();
+        write_atomic(&file, (keep.join("\n") + "\n").as_bytes())?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file)?;
+    writeln!(f, "{}", serde_json::to_string(a)?)?;
+    Ok(())
+}
+
+/// Activity newer than `since` (ms).
+pub fn read_activity(dir: &Path, since: i64) -> Vec<Activity> {
+    std::fs::read_to_string(dir.join("activity"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Activity>(l).ok())
+        .filter(|a| a.ts > since)
+        .collect()
+}
+
 /// Remove a session folder (screens, events, state).
 pub fn delete_session(dir: &Path) -> Result<()> {
     if dir.parent() != Some(sessions_dir().as_path()) {
@@ -332,6 +387,7 @@ pub fn fingerprint() -> u64 {
             d.hash(&mut h);
             mtime_ms(&d.join("meta.json")).hash(&mut h);
             mtime_ms(&d.join("state.json")).hash(&mut h);
+            mtime_ms(&d.join("activity")).hash(&mut h);
             walk(&d.join("content"), &mut h);
         }
     }

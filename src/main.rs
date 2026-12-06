@@ -115,6 +115,22 @@ enum Cmd {
     /// Canvas: screens, objectives and the agent hooks.
     #[command(subcommand)]
     Canvas(canvas_cli::CanvasCmd),
+    /// MCP server over stdio: the Code Atlas as tools (atlas_find, atlas_callers, atlas_callees,
+    /// atlas_summary). The deck-canvas plugin registers it with Claude Code.
+    Mcp,
+    /// Code Atlas: the code's modules, functions and calls, read from the code (no LLM).
+    /// `atlas` summarises the current folder; `atlas callers NAME`, `atlas callees NAME` and
+    /// `atlas find NAME` answer structure questions without reading whole files; `atlas explain NAME`
+    /// asks Claude Haiku for two plain sentences about a function (cached).
+    Atlas {
+        /// summary (default), callers, callees, find or explain (two sentences by Claude Haiku, cached)
+        #[arg(default_value = "summary")]
+        what: String,
+        name: Option<String>,
+        /// Folder to index (default: the current one).
+        #[arg(long)]
+        dir: Option<std::path::PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -143,6 +159,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some(Cmd::Canvas(c)) => canvas_cli::run(c),
+        Some(Cmd::Mcp) => claude_deck::mcp::serve(),
+        Some(Cmd::Atlas { what, name, dir }) => {
+            let dir = dir.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+            print!("{}", claude_deck::atlas::report(&dir, &what, name.as_deref().unwrap_or("")));
+            Ok(())
+        }
         Some(Cmd::Event { kind, message, account }) => {
             claude_deck::stats::log_event(&kind, account.as_deref(), &message, serde_json::json!({}));
             Ok(())

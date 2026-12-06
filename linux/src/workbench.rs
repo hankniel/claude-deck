@@ -72,6 +72,35 @@ pub struct Item {
     label: gtk::Label,
     icon: gtk::Image,
     dot: gtk::Box,
+    /// Per-tab style used to slide the tab while tabs are reordered by dragging.
+    css: gtk::CssProvider,
+    shift: Cell<f64>,
+}
+
+impl Item {
+    /// Offset the tab sideways (painting only; layout is untouched).
+    fn set_shift(&self, px: f64, animate: bool) {
+        if (self.shift.get() - px).abs() < 0.5 && animate {
+            return;
+        }
+        self.shift.set(px);
+        let ms = if animate { 170 } else { 0 };
+        self.css.load_from_string(&format!(
+            "* {{ transform: translateX({px:.1}px); transition: transform {ms}ms cubic-bezier(0.2, 0.8, 0.2, 1); }}"
+        ));
+    }
+}
+
+/// A tab being dragged along its own strip, browser-style.
+struct Reorder {
+    key: String,
+    group: usize,
+    from: usize,
+    /// (key, x, width) of every tab of the strip when the drag started.
+    slots: Vec<(String, f64, f64)>,
+    to: usize,
+    x: f64,
+    active: bool,
 }
 
 struct Group {
@@ -120,6 +149,8 @@ pub struct Workbench {
     panel_btn: gtk::ToggleButton,
     focused: Cell<usize>,
     drag_key: RefCell<Option<String>>,
+    reorder: RefCell<Option<Reorder>>,
+    dnd: RefCell<Option<gdk::Drag>>,
     sized: Cell<bool>,
     settling: Cell<bool>,
     pub on_closed: Cb<dyn Fn(&str)>,
@@ -444,6 +475,8 @@ impl Workbench {
             panel_btn,
             focused: Cell::new(EDITOR),
             drag_key: RefCell::new(None),
+            reorder: RefCell::new(None),
+            dnd: RefCell::new(None),
             sized: Cell::new(false),
             settling: Cell::new(false),
             on_closed: RefCell::new(None),
@@ -1051,7 +1084,11 @@ impl Workbench {
             label,
             icon,
             dot,
+            css: gtk::CssProvider::new(),
+            shift: Cell::new(0.0),
         });
+        #[allow(deprecated)] // a per-widget provider is the only way to restyle one tab
+        tab.style_context().add_provider(&item.css, gtk::STYLE_PROVIDER_PRIORITY_USER);
         let me = Rc::downgrade(self);
         let k = spec.key.clone();
         close.connect_clicked(move |_| {
@@ -1072,7 +1109,7 @@ impl Workbench {
             }
         });
         tab.add_controller(click);
-        self.add_drag(&item);
+        self.add_tab_drag(&item);
         self.add_drop(&tab.clone().upcast(), group, Some(spec.key.clone()));
 
         spec.widget.set_vexpand(true);
@@ -1240,6 +1277,11 @@ impl Workbench {
         if from == to && before.is_none() {
             return;
         }
+        if from == to {
+            self.reorder_within(key, before);
+            self.activate(key, true);
+            return;
+        }
         let src = self.groups[from].clone();
         let dst = self.groups[to].clone();
         let was_active = src.active.borrow().as_deref() == Some(key);
@@ -1350,70 +1392,304 @@ impl Workbench {
         pop.popup();
     }
 
-    // ---------- drag and drop of tabs ----------
+    // ---------- dragging tabs ----------
+    //
+    // Like a browser: dragging a tab sideways slides it along its strip while the other tabs
+    // make room, and releasing drops it into the gap (no re-parenting, so a terminal is never
+    // unrealized). Pulling it up or down out of the strip turns it into a real drag and drop,
+    // which moves it to another group, splits, or reorders onto a tab there.
 
-    fn add_drag(self: &Rc<Self>, it: &Rc<Item>) {
-        let src = gtk::DragSource::new();
-        src.set_actions(gdk::DragAction::MOVE);
-        let key = it.key.clone();
-        src.connect_prepare(move |_, _, _| Some(gdk::ContentProvider::for_bytes(TAB_MIME, &glib::Bytes::from(key.as_bytes()))));
+    fn add_tab_drag(self: &Rc<Self>, it: &Rc<Item>) {
+        let g = gtk::GestureDrag::new();
+        g.set_button(gdk::BUTTON_PRIMARY);
         let me = Rc::downgrade(self);
         let key = it.key.clone();
-        let tab = it.tab.clone();
-        src.connect_drag_begin(move |s, _| {
+        g.connect_drag_begin(move |_, _, _| {
             if let Some(w) = me.upgrade() {
-                *w.drag_key.borrow_mut() = Some(key.clone());
-                w.refresh_groups();
+                let group = w.group_of(&key).unwrap_or(EDITOR);
+                *w.reorder.borrow_mut() =
+                    Some(Reorder { key: key.clone(), group, from: 0, slots: vec![], to: 0, x: 0.0, active: false });
             }
-            let paintable = gtk::WidgetPaintable::new(Some(&tab));
-            s.set_icon(Some(&paintable), 10, 10);
         });
         let me = Rc::downgrade(self);
-        src.connect_drag_end(move |_, _, _| {
+        g.connect_drag_update(move |gest, dx, dy| {
             if let Some(w) = me.upgrade() {
-                *w.drag_key.borrow_mut() = None;
-                for g in &w.groups {
-                    g.root.remove_css_class("wb-drop");
-                }
-                w.refresh_groups();
+                w.reorder_update(gest, dx, dy);
             }
         });
-        it.tab.add_controller(src);
+        let me = Rc::downgrade(self);
+        g.connect_drag_end(move |_, _, _| {
+            if let Some(w) = me.upgrade() {
+                w.reorder_finish(true);
+            }
+        });
+        let me = Rc::downgrade(self);
+        g.connect_cancel(move |_, _| {
+            if let Some(w) = me.upgrade() {
+                w.reorder_finish(false);
+            }
+        });
+        it.tab.add_controller(g);
     }
 
-    /// Tabs drop onto a group (append) or onto a tab (insert before it).
+    fn reorder_update(self: &Rc<Self>, gest: &gtk::GestureDrag, dx: f64, dy: f64) {
+        let mut st = self.reorder.borrow_mut();
+        let Some(r) = st.as_mut() else { return };
+        let first = !r.active;
+        if !r.active {
+            if dx.abs() < 6.0 && dy.abs() < 6.0 {
+                return;
+            }
+            // a mostly vertical start means "take this tab elsewhere"
+            if dy.abs() > dx.abs() {
+                let key = r.key.clone();
+                *st = None;
+                drop(st);
+                self.begin_dnd(gest, &key);
+                return;
+            }
+            let g = &self.groups[r.group];
+            r.slots = g
+                .order
+                .borrow()
+                .iter()
+                .filter_map(|k| {
+                    let it = self.item(k)?;
+                    let p = it.tab.compute_point(&g.strip, &gtk::graphene::Point::new(0.0, 0.0))?;
+                    Some((k.clone(), p.x() as f64 - it.shift.get(), it.tab.width() as f64))
+                })
+                .collect();
+            let Some(from) = r.slots.iter().position(|s| s.0 == r.key) else {
+                *st = None;
+                return;
+            };
+            r.from = from;
+            r.to = from;
+            r.active = true;
+            gest.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(it) = self.item(&r.key) {
+                it.tab.add_css_class("dragging");
+                // paint the dragged tab above its neighbours: make it the strip's last child
+                if let Some(last) = g.strip.last_child() {
+                    if last != it.tab {
+                        g.strip.reorder_child_after(&it.tab, Some(&last));
+                    }
+                }
+            }
+        }
+        // pulled out of the strip: hand over to drag and drop
+        if dy.abs() > 36.0 {
+            let key = r.key.clone();
+            let slots = std::mem::take(&mut r.slots);
+            *st = None;
+            drop(st);
+            self.restore_strip(&key, &slots);
+            self.begin_dnd(gest, &key);
+            return;
+        }
+        let (x0, w0) = (r.slots[r.from].1, r.slots[r.from].2);
+        let min = r.slots[0].1;
+        let max = r.slots.last().map(|s| s.1 + s.2).unwrap_or(min) - w0;
+        let x = (x0 + dx).clamp(min, max.max(min));
+        let center = x + w0 / 2.0;
+        let mut to = r.from;
+        // the dragged tab sits at the end of the strip, so tabs after it have moved left by w0
+        for (i, (k, sx, sw)) in r.slots.iter().enumerate() {
+            if i == r.from {
+                continue;
+            }
+            let mid = sx + sw / 2.0;
+            let natural_shift = if i > r.from { -w0 } else { 0.0 };
+            let target = if i < r.from && center < mid {
+                to -= 1;
+                w0
+            } else if i > r.from && center > mid {
+                to += 1;
+                -w0
+            } else {
+                0.0
+            };
+            if let Some(it) = self.item(k) {
+                // first frame: no animation, the strip just changed under the tabs
+                it.set_shift(target - natural_shift, !first);
+            }
+        }
+        r.to = to;
+        r.x = x;
+        if let Some(it) = self.item(&r.key) {
+            let natural = r.slots.last().map(|s| s.1 + s.2).unwrap_or(0.0) - w0;
+            it.set_shift(x - natural, false);
+        }
+    }
+
+    /// Put every tab of a cancelled reorder back where it was.
+    fn restore_strip(&self, key: &str, slots: &[(String, f64, f64)]) {
+        let Some(it) = self.item(key) else { return };
+        let g = &self.groups[it.group.get()];
+        let pos = slots.iter().position(|s| s.0 == key).unwrap_or(0);
+        let sibling = if pos == 0 { None } else { self.item(&slots[pos - 1].0).map(|x| x.tab.clone()) };
+        g.strip.reorder_child_after(&it.tab, sibling.as_ref());
+        for (k, _, _) in slots {
+            if let Some(i) = self.item(k) {
+                i.set_shift(0.0, false);
+            }
+        }
+        it.tab.remove_css_class("dragging");
+    }
+
+    fn reorder_finish(self: &Rc<Self>, commit: bool) {
+        let Some(r) = self.reorder.borrow_mut().take() else { return };
+        if !r.active {
+            return;
+        }
+        let Some(it) = self.item(&r.key) else { return };
+        if !commit || r.to == r.from {
+            // slide back into its old slot
+            self.restore_strip(&r.key, &r.slots);
+            it.set_shift(r.x - r.slots[r.from].1, false);
+            Self::settle(&it);
+            return;
+        }
+        // commit the new order: model, then widgets
+        let g = &self.groups[r.group];
+        {
+            let mut o = g.order.borrow_mut();
+            o.retain(|k| *k != r.key);
+            let at = r.to.min(o.len());
+            o.insert(at, r.key.clone());
+        }
+        let order = g.order.borrow().clone();
+        let mut prev: Option<gtk::Widget> = None;
+        for k in &order {
+            if let Some(x) = self.item(k) {
+                g.strip.reorder_child_after(&x.tab, prev.as_ref());
+                prev = Some(x.tab.clone().upcast());
+                x.set_shift(0.0, false);
+            }
+        }
+        it.tab.remove_css_class("dragging");
+        // glide from where it was released into its new slot
+        let new_x = r.slots[0].1
+            + order.iter().take_while(|k| **k != r.key).filter_map(|k| r.slots.iter().find(|s| s.0 == *k)).map(|s| s.2).sum::<f64>();
+        it.set_shift(r.x - new_x, false);
+        Self::settle(&it);
+        if let Some(f) = self.on_moved.borrow().clone() {
+            f(&r.key, r.group);
+        }
+    }
+
+    /// Animate a tab's offset back to zero on the next frame.
+    fn settle(it: &Rc<Item>) {
+        let it = it.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || it.set_shift(0.0, true));
+    }
+
+    /// Insert `key` before `before` (or at the end) in its own group.
+    fn reorder_within(&self, key: &str, before: Option<&str>) {
+        let Some(it) = self.item(key) else { return };
+        let g = &self.groups[it.group.get()];
+        let mut o = g.order.borrow_mut();
+        o.retain(|k| k != key);
+        let i = before.and_then(|b| o.iter().position(|k| k == b)).unwrap_or(o.len());
+        o.insert(i, key.to_string());
+        let sibling = if i == 0 { None } else { self.item(&o[i - 1]).map(|x| x.tab.clone()) };
+        drop(o);
+        g.strip.reorder_child_after(&it.tab, sibling.as_ref());
+    }
+
+    /// Start a real drag and drop of a tab from the running gesture.
+    fn begin_dnd(self: &Rc<Self>, gest: &gtk::GestureDrag, key: &str) {
+        let Some(it) = self.item(key) else { return };
+        let Some(native) = it.tab.native() else { return };
+        let (Some(surface), Some(device)) = (native.surface(), gest.device()) else { return };
+        let (sx, sy) = gest.start_point().unwrap_or((10.0, 10.0));
+        let Some(p) = it.tab.compute_point(&native, &gtk::graphene::Point::new(sx as f32, sy as f32)) else { return };
+        let (tx, ty) = native.surface_transform();
+        let content = gdk::ContentProvider::for_bytes(TAB_MIME, &glib::Bytes::from(key.as_bytes()));
+        let Some(drag) =
+            gdk::Drag::begin(&surface, &device, &content, gdk::DragAction::MOVE, p.x() as f64 + tx, p.y() as f64 + ty)
+        else {
+            return;
+        };
+        gest.reset();
+        gtk::DragIcon::set_from_paintable(&drag, &gtk::WidgetPaintable::new(Some(&it.tab)), sx as i32, sy as i32);
+        *self.drag_key.borrow_mut() = Some(key.to_string());
+        it.tab.add_css_class("lifted");
+        self.refresh_groups();
+        let me = Rc::downgrade(self);
+        let done = move |d: &gdk::Drag, ok: bool| {
+            if let Some(w) = me.upgrade() {
+                w.end_dnd(d, ok);
+            }
+        };
+        let d2 = done.clone();
+        drag.connect_dnd_finished(move |d| d2(d, true));
+        let d3 = done.clone();
+        drag.connect_cancel(move |d, _| d3(d, false));
+        drag.connect_drop_performed(|_| {});
+        *self.dnd.borrow_mut() = Some(drag);
+    }
+
+    fn end_dnd(&self, d: &gdk::Drag, ok: bool) {
+        d.drop_done(ok);
+        let key = self.drag_key.borrow_mut().take();
+        self.dnd.borrow_mut().take();
+        if let Some(it) = key.and_then(|k| self.item(&k)) {
+            it.tab.remove_css_class("lifted");
+        }
+        self.clear_drop_marks();
+        self.refresh_groups();
+    }
+
+    fn clear_drop_marks(&self) {
+        for g in &self.groups {
+            g.root.remove_css_class("wb-drop");
+        }
+        for it in self.items.borrow().iter() {
+            it.tab.remove_css_class("drop-before");
+        }
+    }
+
+    /// Tabs drop onto a group (append) or onto a tab (insert before it, in that tab's
+    /// current group: tabs move between groups, so it is looked up at drop time).
     fn add_drop(self: &Rc<Self>, w: &gtk::Widget, group: usize, before: Option<String>) {
         let t = gtk::DropTargetAsync::new(Some(gdk::ContentFormats::new(&[TAB_MIME])), gdk::DragAction::MOVE);
         let me = Rc::downgrade(self);
-        let target_widget = w.clone();
+        let target = w.clone();
+        let b = before.clone();
         t.connect_drag_enter(move |_, _, _, _| {
-            if let Some(wb) = me.upgrade() {
-                if wb.drag_key.borrow().is_some() {
-                    wb.groups[group].root.add_css_class("wb-drop");
-                    let _ = &target_widget;
-                    return gdk::DragAction::MOVE;
-                }
+            let Some(wb) = me.upgrade() else { return gdk::DragAction::empty() };
+            let Some(dragged) = wb.drag_key.borrow().clone() else { return gdk::DragAction::empty() };
+            let g = b.as_deref().and_then(|k| wb.group_of(k)).unwrap_or(group);
+            wb.groups[g].root.add_css_class("wb-drop");
+            if b.as_deref().is_some_and(|k| k != dragged) {
+                target.add_css_class("drop-before");
             }
-            gdk::DragAction::empty()
+            gdk::DragAction::MOVE
         });
         let me = Rc::downgrade(self);
+        let target = w.clone();
+        let b = before.clone();
         t.connect_drag_leave(move |_, _| {
             if let Some(wb) = me.upgrade() {
-                wb.groups[group].root.remove_css_class("wb-drop");
+                let g = b.as_deref().and_then(|k| wb.group_of(k)).unwrap_or(group);
+                wb.groups[g].root.remove_css_class("wb-drop");
+                target.remove_css_class("drop-before");
             }
         });
         let me = Rc::downgrade(self);
         t.connect_drop(move |_, drop, _, _| {
             let Some(wb) = me.upgrade() else { return false };
-            wb.groups[group].root.remove_css_class("wb-drop");
             let Some(key) = wb.drag_key.borrow().clone() else { return false };
+            let g = before.as_deref().and_then(|k| wb.group_of(k)).unwrap_or(group);
+            wb.clear_drop_marks();
             drop.finish(gdk::DragAction::MOVE);
             let before = before.clone().filter(|b| *b != key);
             let me2 = Rc::downgrade(&wb);
             // after the drag ends, so the source tab is no longer mid-drag
             glib::idle_add_local_once(move || {
                 if let Some(wb) = me2.upgrade() {
-                    wb.move_item(&key, group, before.as_deref());
+                    wb.move_item(&key, g, before.as_deref());
                 }
             });
             true

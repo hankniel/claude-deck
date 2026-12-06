@@ -47,7 +47,19 @@ const fn pal(c: [u32; 10], term: [u32; 16]) -> Palette {
 }
 
 //                chrome    editor    border    hover     fg        strong    dim       accent    press     on-accent
-pub const PRESETS: [Preset; 6] = [
+pub const PRESETS: [Preset; 7] = [
+    Preset {
+        id: "deck",
+        name: "CC Deck Modern",
+        dark: pal(
+            [0x12151c, 0x0e1016, 0x232938, 0x1a1f2b, 0xd8dce7, 0xffffff, 0x878ea3, 0x6ea8ff, 0x8fbcff, 0x0b0d12],
+            [0x1d202f, 0xf7768e, 0x9ece6a, 0xe0af68, 0x7aa2f7, 0xbb9af7, 0x7dcfff, 0xc0caf5, 0x4a5170, 0xff899d, 0xb9f27c, 0xffc777, 0x8db0ff, 0xc7a9ff, 0xa4daff, 0xe6ebff],
+        ),
+        light: pal(
+            [0xf4f6fa, 0xffffff, 0xe1e5ee, 0xeceff5, 0x2b3040, 0x0e1016, 0x6b7285, 0x2f6fde, 0x2459b8, 0xffffff],
+            [0x24292f, 0xcf222e, 0x116329, 0x8a5a00, 0x0969da, 0x8250df, 0x1b7c83, 0x6e7781, 0x57606a, 0xa40e26, 0x1a7f37, 0x7d4e00, 0x218bff, 0xa475f9, 0x3192aa, 0x8c959f],
+        ),
+    },
     Preset {
         id: "claude",
         name: "Claude (warm)",
@@ -371,6 +383,10 @@ window.wb, window.wb .wb-body { background-color: @wb_editor; color: @wb_fg; }
 .wb-tab .tab-close:hover { background-color: alpha(@wb_fg, 0.12); color: @wb_strong; }
 .wb-tab .tab-dot { min-width: 7px; min-height: 7px; border-radius: 999px; background-color: @wb_accent; margin: 0 6px; }
 .wb-group.panel .wb-tab { background: none; box-shadow: none; padding: 0 4px 0 10px; text-transform: none; }
+.wb-tab.dragging { background-color: @wb_editor; color: @wb_strong; box-shadow: 0 6px 16px alpha(black, 0.35), inset 0 1px @wb_accent; }
+.wb-group.panel .wb-tab.dragging { background-color: @wb_chrome; box-shadow: 0 6px 16px alpha(black, 0.35), inset 0 -1px @wb_accent; }
+.wb-tab.lifted { opacity: 0.45; }
+.wb-tab.drop-before { box-shadow: inset 2px 0 @wb_accent; }
 .wb-group.panel .wb-tab.active { color: @wb_strong; box-shadow: inset 0 -1px @wb_accent; background: none; }
 .wb-group.panel .wb-strip { box-shadow: none; padding-left: 8px; }
 .wb-group.panel .wb-strip-fill { box-shadow: none; }
@@ -417,6 +433,20 @@ vte-terminal { padding: 6px 4px 4px 12px; }
 .navigation-sidebar row:selected { background-color: alpha(@wb_accent, 0.16); }
 popover > contents { border-radius: 8px; }
 banner > revealer > widget { background-color: alpha(#e09b45, 0.16); }
+
+/* ---- modern look: soft pills, rounded tabs and rows (after the rules above, so it wins) ---- */
+.wb-act { min-width: 36px; min-height: 36px; margin: 3px 6px; border-radius: 10px; }
+.wb-act:hover { background-color: alpha(@wb_fg, 0.06); }
+.wb-act.on { background-color: alpha(@wb_accent, 0.16); color: @wb_strong; box-shadow: none; }
+.wb-tree row { margin: 0 6px; border-radius: 6px; }
+.wb-tree row:selected { background-color: alpha(@wb_accent, 0.18); }
+.wb-command { border-radius: 8px; }
+.wb-tab { border-radius: 8px 8px 0 0; }
+.wb-tab.active { box-shadow: inset 0 2px @wb_accent; }
+.wb-group.panel .wb-tab { border-radius: 6px; margin: 4px 2px; min-height: 26px; }
+.wb-group.panel .wb-tab.active { background-color: alpha(@wb_fg, 0.07); box-shadow: none; }
+.wb-section { box-shadow: none; margin-top: 4px; }
+.wb-titlebar { box-shadow: inset 0 -1px alpha(@wb_border, 0.7); }
 "#;
 
 /// Install the base styles once and the chosen theme, image and fonts.

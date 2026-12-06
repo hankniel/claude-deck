@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>CC Deck · Canvas ↔ Claude ↔ Terminal — mockup</title>
+<style>
+:root{--bg:#0d0f14;--chrome:#12151c;--panel:#161a22;--line:#242a37;--text:#d9dde8;--mut:#878ea3;--acc:#e07a4f;--blue:#6ea8ff;--add:#3ccf8e;--warn:#f5a524;--mono:"JetBrains Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-rows:38px 1fr 24px;grid-template-columns:46px 220px 1fr 6px 470px;background:var(--bg);color:var(--text);font:13px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:#1b2030;border:1px solid var(--line);border-radius:7px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:#3b4357}
+.mut{color:var(--mut)}.mono{font-family:var(--mono)}
+#title{grid-column:1/6;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--chrome);border-bottom:1px solid var(--line)}
+#title .cmd{margin:0 auto;width:420px;text-align:center;border:1px solid var(--line);border-radius:7px;padding:3px 10px;color:var(--mut);background:#0f1218}
+#act{grid-row:2;background:#0b0d12;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:8px}
+#act div{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--mut);font-size:15px;position:relative}
+#act div.on{color:#fff;box-shadow:inset 2px 0 var(--acc)}
+#act .badge{position:absolute;right:-2px;top:-2px;background:var(--acc);color:#fff;font-size:9px;border-radius:8px;padding:0 4px}
+#side{grid-row:2;background:var(--chrome);border-right:1px solid var(--line);padding:10px 8px;overflow:auto}
+h5{margin:10px 4px 4px;font-size:10.5px;letter-spacing:.07em;color:var(--mut)}
+.si{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:6px;font-size:12.5px;cursor:pointer}
+.si:hover{background:#1a1f2b}.si.on{background:#1f2636}
+.si .d{width:8px;height:8px;border-radius:50%}
+.si .r{margin-left:auto;font-size:11px;color:var(--mut)}
+.pair{border-left:2px solid var(--acc)}
+/* editor */
+#editor{grid-row:2;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+.strip{display:flex;align-items:stretch;background:var(--chrome);border-bottom:1px solid var(--line);height:35px}
+.tab{display:flex;align-items:center;gap:7px;padding:0 12px;border-right:1px solid var(--line);color:var(--mut);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.tab.on{background:var(--bg);color:#fff;box-shadow:inset 0 1px var(--acc)}
+.tab .link{font-size:10.5px;color:var(--acc);border:1px solid #e07a4f55;border-radius:5px;padding:0 5px}
+.crumb{display:flex;align-items:center;gap:8px;padding:4px 12px;font-size:12px;color:var(--mut);border-bottom:1px solid var(--line)}
+.follow{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--text)}
+.sw{width:28px;height:16px;border-radius:9px;background:var(--acc);position:relative}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+#canvas{flex:1;position:relative;overflow:hidden;background:radial-gradient(circle at 1px 1px,#1a1f2b 1px,transparent 0) 0 0/24px 24px}
+#canvas svg{width:100%;height:100%}
+.n{cursor:pointer;transition:opacity .3s}
+.card{fill:#161a24;stroke:#2b3242;stroke-width:1.3;transition:stroke .3s}
+.n.new .card{stroke:var(--add)}.n.mod .card{stroke:var(--warn)}
+.n.hover .card,.n.sel .card{stroke:var(--blue);stroke-width:2.6;filter:drop-shadow(0 0 10px #6ea8ff88)}
+.n.busy .card{stroke:var(--acc);stroke-width:2.4;animation:pulse 1s ease-in-out infinite}
+.n.reading .card{stroke:var(--blue);stroke-dasharray:5 4;animation:dash 1s linear infinite}
+.n.hidden{opacity:0}
+@keyframes pulse{50%{filter:drop-shadow(0 0 12px #e07a4f)}}
+@keyframes dash{to{stroke-dashoffset:-18}}
+.t1{fill:var(--text);font-weight:650;font-size:13.5px}.t2{fill:var(--mut);font:11px var(--mono)}
+.ed{fill:none;stroke:#4a5470;stroke-width:1.6;transition:opacity .4s}
+.ed.new{stroke:var(--add);stroke-dasharray:6 5;animation:fl 1s linear infinite}
+.ed.hidden{opacity:0}
+@keyframes fl{to{stroke-dashoffset:-11}}
+.overlay{position:absolute;left:16px;top:14px;right:16px;display:flex;gap:10px;flex-wrap:wrap;pointer-events:none}
+.pill{pointer-events:auto;background:#141821ee;border:1px solid var(--line);border-radius:10px;padding:7px 12px}
+.pill.live{border-color:#e07a4f88}
+.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-right:6px;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+#ask{position:absolute;right:16px;bottom:16px;width:330px;background:#171b26;border:1px solid var(--acc);border-radius:12px;padding:12px 14px;box-shadow:0 12px 40px #000a;display:none}
+#ask .q{font-weight:600;margin:4px 0 10px}
+#ask .opt{display:block;width:100%;text-align:left;margin-bottom:6px}
+#ask .opt:hover{border-color:var(--acc)}
+#pop{position:absolute;display:none;width:280px;background:#171b26;border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 12px 40px #000a}
+#pop .h{font:700 14px var(--mono)}
+#pop .row{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#pop button.pri{border-color:var(--acc);background:#3a2317}
+#split{grid-row:2;background:var(--line);cursor:col-resize}
+/* claude panel */
+#panel{grid-row:2;display:flex;flex-direction:column;background:#0f1117;min-width:0}
+#panel .strip{background:#0f1117}
+#panel .tab.on{background:#0f1117}
+#term{flex:1;overflow:auto;padding:12px 14px;font:12.5px/1.6 var(--mono);white-space:pre-wrap}
+.u{color:#fff;background:#1d2130;border-left:2px solid var(--acc);padding:4px 8px;margin:8px 0;display:block}
+.tool{color:var(--mut)}.tool b{color:#9fd0ff;font-weight:500}
+.ok{color:var(--add)}
+.ref{color:var(--blue);text-decoration:underline dotted;cursor:pointer}
+.ref:hover{background:#1d3150}
+.ans{color:#e9c9b8}
+#input{border-top:1px solid var(--line);padding:10px 12px;background:#12151c}
+#chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid #e07a4f66;background:#2a1b14;font:11.5px var(--mono);color:#f3c3ab}
+.prompt{font:12.5px var(--mono);color:#fff;min-height:20px}
+.prompt .caret{display:inline-block;width:7px;height:15px;background:var(--acc);vertical-align:-2px;animation:blink 1s infinite}
+#status{grid-column:1/6;background:#0b5394;color:#e6f0ff;display:flex;gap:16px;align-items:center;padding:0 12px;font-size:12px}
+#status .grow{flex:1}
+#play{position:absolute;left:16px;bottom:16px}
+.legend{position:absolute;left:200px;bottom:22px;font-size:11.5px;color:var(--mut);display:flex;gap:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div id="title"><b>CC Deck</b><span class="mut">mockup: Canvas ↔ Claude ↔ Terminal</span><div class="cmd">order-service · Ctrl+Shift+P</div></div>
+<nav id="act"><div>☰</div><div class="on">◈</div><div>▦<span class="badge">1</span></div><div>◔</div></nav>
+<aside id="side">
+  <h5>TERMINALS</h5>
+  <div class="si on pair"><span class="d" style="background:var(--acc)"></span>Claude · order-service<span class="r" id="sstate">đang chạy</span></div>
+  <div class="si"><span class="d" style="background:#3ccf8e"></span>Claude · dbt-ml<span class="r">chờ bạn</span></div>
+  <div class="si"><span class="d" style="background:#555"></span>zsh · ~/works<span class="r"></span></div>
+  <h5>CANVAS · THEO PHIÊN</h5>
+  <div class="si on pair">◈ Atlas · order-service<span class="r">live</span></div>
+  <div class="si">⇶ lineage: orders<span class="r">10:02</span></div>
+  <div class="si">▦ schema: sales<span class="r">09:40</span></div>
+  <div class="mut" style="font-size:11.5px;margin:10px 6px;line-height:1.5">Viền cam = cặp đang liên kết: terminal Claude bạn đang focus và canvas của chính phiên đó. Đổi terminal thì canvas đổi theo.</div>
+</aside>
+<section id="editor">
+  <div class="strip">
+    <div class="tab on">◈ Atlas · order-service <span class="link">⇄ Claude</span></div>
+    <div class="tab">⇶ lineage: orders</div>
+    <div class="tab">engine.py</div>
+  </div>
+  <div class="crumb">canvas › order-service › hệ thống
+    <span class="follow"><span class="sw"></span>Theo phiên Claude</span></div>
+  <div id="canvas">
+    <svg id="svg" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="overlay"><div class="pill live" id="live"><span class="livedot"></span><span id="livetxt">Claude đang rảnh: bấm ▶ để phát lại một phiên</span></div></div>
+    <div id="pop"></div>
+    <div id="ask"></div>
+    <button id="play">▶ Phát lại phiên mẫu</button>
+    <div class="legend"><span><i style="background:var(--blue)"></i>Claude đang đọc</span><span><i style="background:var(--acc)"></i>đang sửa</span><span><i style="background:var(--add)"></i>mới</span><span><i style="background:var(--warn)"></i>đã sửa</span></div>
+  </div>
+</section>
+<div id="split"></div>
+<section id="panel">
+  <div class="strip">
+    <div class="tab on"><span style="color:var(--acc)">✳</span> Claude · order-service <span class="livedot" id="tabdot" style="margin:0 0 0 4px;display:none"></span></div>
+    <div class="tab">zsh</div>
+  </div>
+  <div id="term"></div>
+  <div id="input">
+    <div id="chips"></div>
+    <div class="prompt">› <span id="ptext"></span><span class="caret"></span></div>
+  </div>
+</section>
+<footer id="status"><span>⎇ feat/pricing</span><span id="st2">Claude · work · 5h 12%</span><span class="grow"></span><span>Rê chuột lên tham chiếu trong chat để thấy nó trên canvas · bấm node để hỏi Claude</span></footer>
+<script>
+const N={
+ api:{t:'api',s:'routes.py',x:30,y:220,file:'app/api/routes.py'},
+ orders:{t:'orders',s:'service.py',x:250,y:220,file:'app/orders/service.py'},
+ pricing:{t:'pricing',s:'engine.py · quote()',x:480,y:120,file:'app/pricing/engine.py'},
+ db:{t:'db',s:'repo.py',x:480,y:340,file:'app/db/repo.py'},
+ cache:{t:'cache',s:'redis_cache.py',x:700,y:40,file:'app/cache/redis_cache.py',hidden:true},
+};
+const E=[['api','orders'],['orders','pricing'],['orders','db'],['pricing','db'],['pricing','cache',true]];
+const W=180,H=56;
+const S={state:{},edges:{'pricing>cache':'hidden'},sel:null,hover:null,chips:[],ptext:''};
+const $=s=>document.querySelector(s);
+function draw(){
+  let g=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#4a5470"/></marker></defs>`;
+  E.forEach(([a,b])=>{const A=N[a],B=N[b],k=a+'>'+b,cls=S.edges[k]||'';
+    const x1=A.x+W,y1=A.y+H/2,x2=B.x,y2=B.y+H/2;let d;
+    if(B.x>A.x+W-10){const dx=(x2-x1)/2;d=`M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`}
+    else{const X1=A.x+W/2,Y1=A.y+H,X2=B.x+W/2,Y2=B.y;d=`M${X1},${Y1} C${X1},${Y1+60} ${X2},${Y2-60} ${X2},${Y2}`}
+    g+=`<path class="ed ${cls}" d="${d}" marker-end="url(#ar)"/>`});
+  Object.entries(N).forEach(([id,n])=>{const st=S.state[id]||(n.hidden?'hidden':'');
+    g+=`<g class="n ${st} ${S.hover===id?'hover':''} ${S.sel===id?'sel':''}" data-id="${id}" transform="translate(${n.x},${n.y})">
+    <rect class="card" width="${W}" height="${H}" rx="11"/><rect x="11" y="10" width="36" height="36" rx="9" fill="#6ea8ff1f"/><text x="29" y="33" text-anchor="middle" fill="#6ea8ff" style="font-size:15px">◆</text>
+    <text x="57" y="25" class="t1">${n.t}</text><text x="57" y="42" class="t2">${n.s}</text>
+    ${st==='new'||st==='mod'?`<g transform="translate(${W-44},-8)"><rect width="42" height="16" rx="8" fill="var(--${st==='new'?'add':'warn'})"/><text x="21" y="11.5" text-anchor="middle" style="font-size:9.5px;font-weight:800;fill:#0b0d12">${st==='new'?'MỚI':'SỬA'}</text></g>`:''}
+    ${S.state[id+'_test']?`<g transform="translate(${W-48},${H-8})"><rect width="46" height="16" rx="8" fill="#10251b" stroke="var(--add)"/><text x="23" y="11.5" text-anchor="middle" style="font-size:10px;fill:var(--add)">✓ test</text></g>`:''}
+    </g>`});
+  $('#svg').innerHTML=g;
+}
+function refName(id){return `<span class="ref" data-ref="${id}">${N[id].file}</span>`}
+function term(html){$('#term').insertAdjacentHTML('beforeend',html+'\n');$('#term').scrollTop=1e9}
+function live(t,on=true){$('#livetxt').innerHTML=t;$('#tabdot').style.display=on?'inline-block':'none';$('#sstate').textContent=on?'đang chạy':'xong'}
+function chips(){$('#chips').innerHTML=S.chips.map(c=>`<span class="chip">@ ${c}</span>`).join('');$('#ptext').textContent=S.ptext}
+// ── phát lại phiên ──
+const STEPS=[
+ ()=>{term(`<span class="u">› Quote đang chậm, thêm cache Redis 60s cho pricing</span>`);live('Claude nhận yêu cầu')},
+ ()=>{term(`<span class="tool">● <b>Read</b> ${refName('pricing')}</span>`);S.state.pricing='reading';live('Claude đang đọc <b>pricing/engine.py</b>')},
+ ()=>{term(`<span class="tool">● <b>Read</b> ${refName('db')}</span>`);S.state.pricing='';S.state.db='reading';live('Claude đang đọc <b>db/repo.py</b>')},
+ ()=>{S.state.db='';S.state.cache='busy';term(`<span class="tool">● <b>Write</b> ${refName('cache')} <span class="ok">+18</span></span>`);live('Claude đang tạo <b>cache/redis_cache.py</b>')},
+ ()=>{S.state.cache='new';S.state.pricing='busy';S.edges['pricing>cache']='new';term(`<span class="tool">● <b>Edit</b> ${refName('pricing')} <span class="ok">+4</span> <span style="color:#ff6b7a">−1</span></span>`);live('Claude đang sửa <b>quote()</b>: phụ thuộc mới pricing → cache')},
+ ()=>{S.state.pricing='mod';term(`<span class="tool">● <b>Bash</b> pytest tests/test_pricing.py</span>\n  <span class="ok">4 passed</span> in 0.41s`);S.state.pricing_test=1;live('Test pricing pass')},
+ ()=>{term(`Cache TTL nên là bao lâu? <span class="mut">(Claude đang hỏi bạn: trả lời trên canvas hoặc ở đây)</span>`);live('Claude đang chờ bạn quyết định',false);$('#sstate').textContent='chờ bạn';
+   $('#ask').style.display='block';$('#ask').innerHTML=`<div class="mut" style="font-size:11.5px">CLAUDE HỎI · gắn với node <b>cache</b></div><div class="q">Cache TTL cho quote nên là bao lâu?</div>
+   ${['60 giây (Recommended)','5 phút','Theo cấu hình PRICING_TTL'].map(o=>`<button class="opt" data-ans="${o}">${o}</button>`).join('')}`;return 'wait'},
+ ()=>{term(`<span class="tool">● <b>Edit</b> ${refName('cache')} ttl=60</span>`);live('Claude áp dụng lựa chọn của bạn')},
+ ()=>{term(`\nXong. Thêm ${refName('cache')} và để quote() dùng get_or_set (TTL 60s). Test pass.`);
+   $('#livetxt').innerHTML='✦ Phiên này: <b>+1 module</b> (cache) · <b>+1 phụ thuộc</b> pricing → cache · 1 module sửa · 4 test pass';$('#tabdot').style.display='none';$('#sstate').textContent='xong'},
+];
+let si=0,timer=null;
+function run(){if(si>=STEPS.length){clearInterval(timer);timer=null;return}const r=STEPS[si++]();draw();if(r==='wait'){clearInterval(timer);timer=null}}
+$('#play').onclick=()=>{if(timer)return;if(si>=STEPS.length){si=0;S.state={};S.edges={'pricing>cache':'hidden'};$('#term').innerHTML='';}
+  run();timer=setInterval(run,1100)};
+// ── tương tác hai chiều ──
+document.addEventListener('mouseover',e=>{const r=e.target.closest('[data-ref]');const v=r?r.dataset.ref:null;if(v!==S.hover){S.hover=v;draw()}});
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-ans]');
+  if(a){$('#ask').style.display='none';term(`<span class="ans">› ${a.dataset.ans}</span>  <span class="mut">(trả lời từ canvas)</span>`);timer=setInterval(run,1100);run();return}
+  const act=e.target.closest('[data-act]');
+  if(act){const id=act.dataset.id,f=N[id].file;$('#pop').style.display='none';
+    if(act.dataset.act==='ask'){S.chips=[`${f}:12 (${N[id].t})`];S.ptext='Giải thích luồng của phần này';chips()}
+    if(act.dataset.act==='attach'){if(!S.chips.includes(f))S.chips.push(f);chips()}
+    if(act.dataset.act==='open'){term(`<span class="mut">↗ mở ${f} ở editor bên cạnh</span>`)}
+    S.sel=null;draw();return}
+  const n=e.target.closest('.n');
+  if(n){const id=n.dataset.id,nd=N[id];S.sel=id;draw();const r=$('#canvas').getBoundingClientRect(),b=n.getBoundingClientRect();
+    const p=$('#pop');p.style.display='block';p.style.left=Math.min(b.left-r.left,r.width-300)+'px';p.style.top=(b.bottom-r.top+8)+'px';
+    p.innerHTML=`<div class="h">${nd.t}</div><div class="mut mono" style="font-size:11.5px">${nd.file}</div>
+    <div style="margin-top:6px;font-size:12.5px">${id==='cache'?'Redis get-or-set, key = hash tham số.':id==='pricing'?'Tính giá: rule → discount → fx; bọc bởi cache.':'Thành phần có sẵn.'}</div>
+    <div class="row"><button class="pri" data-act="ask" data-id="${id}">✳ Hỏi Claude về node này</button><button data-act="attach" data-id="${id}">@ Đính kèm vào prompt</button><button data-act="open" data-id="${id}">Mở code</button></div>`;return}
+  if(!e.target.closest('#pop')){$('#pop').style.display='none';if(S.sel){S.sel=null;draw()}}
+});
+draw();
+term(`<span class="mut">Claude Code · order-service · account work</span>`);
+</script>
+</body>
+</html>

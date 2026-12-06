@@ -36,6 +36,11 @@ pub enum Sel {
     Dashboard,
 }
 
+/// `CC_DECK_SNAPSHOT` runs a throwaway second instance (see main.rs).
+fn snapshot_mode() -> bool {
+    std::env::var_os("CC_DECK_SNAPSHOT").is_some()
+}
+
 fn restore_path() -> PathBuf {
     claude_deck::config::data_dir().join("restore-tabs.json")
 }
@@ -52,7 +57,7 @@ pub struct Deck {
     pub app: adw::Application,
     pub window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
-    wb: Rc<Workbench>,
+    pub wb: Rc<Workbench>,
     term_menu: gtk::PopoverMenu,
     banner: adw::Banner,
     account_btn: gtk::MenuButton,
@@ -581,7 +586,8 @@ impl Deck {
 
         deck.rebuild_accounts();
         let panel_was_shown = deck.wb.panel_shown();
-        if !deck.restore_tabs() {
+        // a snapshot instance must not resume the user's Claude sessions
+        if snapshot_mode() || !deck.restore_tabs() {
             deck.new_tab(None, None);
         }
         if !panel_was_shown {
@@ -617,6 +623,14 @@ impl Deck {
                 if changed {
                     *d.active_term.borrow_mut() = Some(id.to_string());
                     d.rebuild_sessions();
+                    // the canvas follows the Claude session in focus (beside it, never over it)
+                    if crate::prefs::get("canvas.follow").as_deref() != Some("0") {
+                        if let Some(ck) = d.canvas.follow(id) {
+                            if d.wb.group_of(&ck).is_some() && d.wb.group_of(&ck) != d.wb.group_of(key) {
+                                d.wb.activate(&ck, false);
+                            }
+                        }
+                    }
                 }
                 d.update_chrome();
                 if let Some(t) = d.tab(id) {
@@ -655,6 +669,7 @@ impl Deck {
                 }
                 menu.append(Some("New Terminal in This Folder"), Some(&format!("win.tab-new-here::{id}")));
                 menu.append(Some("Git Changes"), Some(&format!("win.tab-changes::{id}")));
+                menu.append(Some("Code Atlas"), Some(&format!("win.tab-atlas::{id}")));
             }
         }));
         let d = Rc::downgrade(self);
@@ -862,7 +877,7 @@ impl Deck {
         });
         win.add_action(&sel);
 
-        for (name, f) in [("tab-claude", 0u8), ("tab-new-here", 1), ("tab-close", 2), ("tab-changes", 3)] {
+        for (name, f) in [("tab-claude", 0u8), ("tab-new-here", 1), ("tab-close", 2), ("tab-changes", 3), ("tab-atlas", 4)] {
             let a = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
             let d = self.clone();
             a.connect_activate(move |_, p| {
@@ -877,6 +892,11 @@ impl Deck {
                     3 => {
                         let dir = t.current_dir();
                         d.canvas.open_changes(Path::new(&dir), &crate::model::last_component(&dir));
+                    }
+                    4 => {
+                        let dir = t.current_dir();
+                        let sid = d.canvas.session_of_pane(&id);
+                        d.canvas.open_atlas(Path::new(&dir), sid);
                     }
                     _ => d.close_tab(&id),
                 }
@@ -1905,6 +1925,19 @@ impl Deck {
             }
         }));
         let d = Rc::downgrade(self);
+        *self.canvas.on_ask.borrow_mut() = Some(Rc::new(move |sid: &str, text: &str| {
+            let Some(d) = d.upgrade() else { return };
+            let pane = d.canvas.session(sid).map(|s| s.meta.pane).unwrap_or_default();
+            match d.tab(&pane).filter(|t| t.claude.borrow().is_some()) {
+                Some(t) => {
+                    t.type_text(text);
+                    d.wb.activate(&term_key(&t.id), true);
+                    d.toast("Added to Claude's prompt: finish the question and press Enter");
+                }
+                None => d.toast("That Claude session isn't running in a terminal here"),
+            }
+        }));
+        let d = Rc::downgrade(self);
         *self.canvas.on_changed.borrow_mut() = Some(Rc::new(move |key: &str| {
             if let Some(d) = d.upgrade() {
                 d.wb.set_attention(key, true);
@@ -2102,6 +2135,9 @@ impl Deck {
     /// Saved continuously, not only on quit: a power-off kills the app without a quit.
     /// Tabs whose shell died stay listed, since a logout kills shells before the app.
     fn save_tabs(&self) {
+        if snapshot_mode() {
+            return; // never overwrite the running app's saved tabs
+        }
         let mut claimed: Vec<String> = vec![];
         let mut out = vec![];
         for t in self.tabs.borrow().iter() {

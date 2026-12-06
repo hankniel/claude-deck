@@ -77,6 +77,9 @@ pub fn prompt_submit(input: &Value) -> Result<Option<String>> {
         return Ok(None);
     }
     let prompt = store::json_str(input, "prompt");
+    if !prompt.is_empty() {
+        crate::atlas::record_turn(&dir, &prompt)?;
+    }
     if read_meta(&dir).title.is_empty() && !prompt.is_empty() {
         let t: String = prompt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
         write_meta(&dir, |m| m.title = t)?;
@@ -126,6 +129,14 @@ pub fn state(input: &Value) -> Result<Option<String>> {
     let dir = store::session_dir(&id)?;
     if !dir.exists() {
         return Ok(None);
+    }
+    if store::json_str(input, "hook_event_name") == "PostToolUse" {
+        if let Some(a) = store::Activity::from_hook(input, now_ms()) {
+            store::append_activity(&dir, &a)?;
+            if a.writes() {
+                crate::atlas::record_edits(&dir, input)?;
+            }
+        }
     }
     let (state, reason) = match store::json_str(input, "hook_event_name").as_str() {
         "UserPromptSubmit" | "PostToolUse" => ("running", String::new()),
@@ -202,6 +213,25 @@ pub fn wait(dir: &Path, screen: &str, timeout: Duration) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_from_tool_use() {
+        let edit = json!({"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": "/repo", "tool_input": {"file_path": "/repo/app/x.py", "old_string": "a"}});
+        let a = store::Activity::from_hook(&edit, 5).unwrap();
+        assert_eq!((a.tool.as_str(), a.path.as_str(), a.ts, a.writes()), ("Edit", "/repo/app/x.py", 5, true));
+        let grep = json!({"tool_name": "Grep", "cwd": "/repo", "tool_input": {"pattern": "x", "path": "src"}});
+        assert_eq!(store::Activity::from_hook(&grep, 1).unwrap().path, "/repo/src");
+        let bash = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+        assert!(store::Activity::from_hook(&bash, 1).is_none());
+
+        let dir = std::env::temp_dir().join(format!("ccd-act-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        store::append_activity(&dir, &a).unwrap();
+        store::append_activity(&dir, &store::Activity { ts: 9, ..a.clone() }).unwrap();
+        assert_eq!(store::read_activity(&dir, 5).len(), 1);
+        assert_eq!(store::read_activity(&dir, 0).len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn visual_prompts() {

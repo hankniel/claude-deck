@@ -43,7 +43,11 @@ flowchart LR
 ```
 
 `%% collapsed: a, b` (or `*`) starts groups closed; `click id "path[:line]|url" "tip"` opens a file
-or URL. `sequenceDiagram` is drawn natively too (participants, messages, notes, alt/loop blocks);
+or URL. For an architecture, `%% flow Checkout: web > api > orders, orders > db` names a request
+path the user can step through (one line per flow, ids of linked nodes). Boxes get an icon from
+their words (Postgres, Redis, Kafka, API gateway, worker…) or a class named after the kind
+(`x:::db`, `:::cache`, `:::queue`, `:::job`, `:::gateway`, `:::ui`, `:::external`); `-.->` or a label
+like "publish …" draws an async link. `sequenceDiagram` is drawn natively too (participants, messages, notes, alt/loop blocks);
 other Mermaid types are shown as source only — prefer a flowchart, `.lineage` or `.dbml`.
 
 ## `.lineage` — Databricks-style lineage
@@ -83,6 +87,16 @@ The user keeps findings and sends; **fix only the kept ones**. Wait with
 `claude-deck canvas wait <session dir> <name>.rv 540` (Bash timeout 600000) or take the answer
 from the next prompt. `.rows` lines come from counts you actually ran (`? title` first).
 `.doc` comments arrive as `¶3: …`.
+
+## Code structure
+
+`claude-deck atlas callers NAME` / `callees NAME` / `find NAME` / `atlas` (summary) answer "who
+calls this, where is it defined" from an index of the code — cheaper than reading files to find out.
+The same answers come as MCP tools (`atlas_find`, `atlas_callers`, `atlas_callees`, `atlas_summary`).
+To let the user explore a codebase visually (modules → files → symbols, who wrote what and why,
+plain-words explanations), write a `<name>.atlas` screen whose only line is the folder's absolute path.
+
+In `.lineage`, facts you actually read can follow a declaration: `{rows: 48.2M, fresh: 5m, late}`.
 
 ## Objectives board
 

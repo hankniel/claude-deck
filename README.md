@@ -119,6 +119,33 @@ board edits) go back to the agent with its next prompt.
 
 Mermaid `sequenceDiagram` screens are drawn natively as well.
 
+Every diagram has an **inspector** on the right: click a box, table, entity or column for its
+links, impact (what depends on it), code and an **Ask Claude** button that puts a question about it
+in the session's prompt; Esc clears. Flowcharts read the kind of each box from its words (Postgres,
+Redis, Kafka, API gateway, worker…) and step through business flows declared as
+`%% flow Checkout: web > api > orders`. Lineage names the bronze/silver/gold lanes and, when a
+column is traced, keeps only the columns on its path. ERDs find the **JOIN path** between two
+tables (Shift+click), with the SQL and a fan-out warning. While Claude works, the boxes whose files
+it reads or edits light up, and the canvas follows the Claude terminal in focus.
+
+Large diagrams get a **minimap** (click or drag in it to move). Lineage entities can carry facts —
+`main.silver.orders table … {rows: 47.9M, fresh: 12m, owner: data, late}` — shown on the card with
+a status dot; notebooks and jobs are drawn as labels on the links they sit on ("Jobs on links").
+
+**Code Atlas** (a terminal tab's menu → Code Atlas) maps the folder's code from the code itself —
+modules → files → functions, with who calls whom — and paints what the Claude session wrote,
+prompt by prompt (recorded by the hooks, no tokens). Each function shows its code, callers,
+callees and the prompts that wrote it; mark it understood, or take the reading tour of the session's
+changes in dependency order. `claude-deck atlas [summary|callers|callees|find NAME]` answers the
+same structure questions in the terminal, and the plugin registers `claude-deck mcp` so Claude gets
+them as tools (`atlas_find`, `atlas_callers`, `atlas_callees`, `atlas_summary`). **Explain in plain
+words** asks Claude Haiku (through your `claude` login) for two sentences about one function, only
+when you click, cached until its code changes (`claude-deck atlas explain NAME` in the terminal).
+
+The **Board** opens with the numbers that matter (active objectives, sessions running, sessions
+waiting for you, tasks done), the sessions that need you, the objectives with their progress, and
+every live session grouped by what it is doing.
+
 **Jira**: the Jira page lists your issues, the board (drag cards between columns), epics with
 progress and dependency graphs, and JQL search; an issue panel moves, assigns, edits, sets the
 sprint, links and comments. Credentials go in `~/.local/share/claude-deck/canvas/jira.env`
