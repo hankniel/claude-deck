@@ -3,7 +3,7 @@
 //! Tables can be dragged; positions are kept beside the screen file.
 
 use super::draw::{self, set, Rgb, BOLD, MONO, SMALL, SMALL_BOLD};
-use super::inspector::{Chip, Inspect, Section};
+use super::inspector::{self, Chip, Inspect, Section};
 use super::view::{Model, Reaction};
 use crate::widgets::hex;
 use claude_deck::canvas::dbml::{Card, Erd};
@@ -755,7 +755,7 @@ impl Model for ErdModel {
         if let Some((a, b, path)) = &self.join {
             let tables = e.join_tables(*a, path);
             let fan = e.join_fan_out(*a, path);
-            let mut sections = vec![Section::Code("SQL".into(), e.join_sql(*a, path))];
+            let mut sections = vec![inspector::Code::sql("SQL", e.join_sql(*a, path))];
             if !fan.is_empty() {
                 let names: Vec<String> = fan.iter().map(|&t| tname(t)).collect();
                 sections.push(Section::Warn(format!(
@@ -834,7 +834,7 @@ impl Model for ErdModel {
         if !reach.is_empty() {
             sections.push(Section::Chips("Find the JOIN path to".into(), reach));
         }
-        sections.push(Section::Code("Query".into(), format!("SELECT *\nFROM {}\nLIMIT 100", tb.name)));
+        sections.push(inspector::Code::sql("Query", format!("SELECT *\nFROM {}\nLIMIT 100", tb.name)));
         sections.push(Section::Note("Tip: Shift+click another table to join to it.".into()));
         sections.push(Section::Actions(vec![Chip::new("Ask Claude about this table", "ask")]));
         Some(Inspect { kind: "table".into(), title: tb.name.clone(), subtitle: String::new(), sections })

@@ -5,6 +5,7 @@
 //! usage is shown per account, and idle sessions can auto-switch near a limit.
 
 mod bg;
+mod code;
 mod canvas;
 mod control;
 mod dashboard;
@@ -173,6 +174,17 @@ fn snapshot_if_requested(d: &Rc<deck::Deck>) {
                 let (dir, sid) = m[6..].split_once('#').map(|(a, b)| (a, Some(b.to_string()))).unwrap_or((&m[6..], None));
                 d.select(deck::Sel::Canvas);
                 d.canvas.open_atlas(std::path::Path::new(dir), sid);
+                d.wb.set_panel_shown(false);
+            }
+            m if m.starts_with("file:") => {
+                // file:<path>[:line]
+                let r = &m[5..];
+                let (p, line) = match r.rsplit_once(':') {
+                    Some((p, l)) if l.parse::<u32>().is_ok() => (p, l.parse().ok()),
+                    _ => (r, None),
+                };
+                d.select(deck::Sel::Canvas);
+                d.canvas.open_file(std::path::Path::new(p), line);
                 d.wb.set_panel_shown(false);
             }
             m if m.starts_with("canvas") => {

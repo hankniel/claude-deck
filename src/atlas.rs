@@ -22,7 +22,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    fn of(path: &str) -> Option<Lang> {
+    pub fn of(path: &str) -> Option<Lang> {
         let ext = path.rsplit_once('.')?.1;
         Some(match ext {
             "rs" => Lang::Rust,

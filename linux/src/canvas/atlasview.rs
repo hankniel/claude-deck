@@ -3,7 +3,7 @@
 //! inspector to read each piece, an "I understand this" mark, and a reading tour.
 
 use super::draw::{self, set, Font, BOLD, MONO, SMALL, SMALL_BOLD};
-use super::inspector::{Chip, Inspect, Section};
+use super::inspector::{self, Chip, Inspect, Link, Section};
 use super::view::{Model, Reaction};
 use claude_deck::atlas::{self, Index, Provenance, SymKind};
 use claude_deck::canvas::layout::{self, Dir, LNode, Opts, Rect};
@@ -343,9 +343,49 @@ impl AtlasModel {
         out.join("\n")
     }
 
-    fn sym_label(&self, s: usize) -> String {
+    /// The symbol's lines as shown in a code card: text, first line number, lines left out.
+    fn code_card(&self, s: usize, max: usize) -> Section {
         let sy = &self.idx.symbols[s];
-        format!("{}  {}", sy.name, short(&self.idx.files[sy.file].path))
+        let fl = &self.idx.files[sy.file];
+        let text = std::fs::read_to_string(self.idx.root.join(&fl.path)).unwrap_or_default();
+        let total = (sy.end - sy.line + 1) as usize;
+        let lines: Vec<&str> = text.lines().skip(sy.line as usize - 1).take(total.min(max)).collect();
+        let indent = lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+        let body: Vec<&str> = lines.iter().map(|l| l.get(indent..).unwrap_or(l.trim_start())).collect();
+        let ext = fl.path.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+        Section::Code(inspector::Code {
+            heading: format!("{}:{}", short(&fl.path), sy.line),
+            text: body.join("\n"),
+            ext,
+            first: sy.line,
+            open: format!("open:{s}"),
+            more: total.saturating_sub(max) as u32,
+        })
+    }
+
+    fn sym_link(&self, s: usize) -> Link {
+        let sy = &self.idx.symbols[s];
+        let glyph = match sy.kind {
+            SymKind::Function => "ƒ",
+            SymKind::Type => "T",
+            SymKind::Model => "▦",
+        };
+        let l = Link::new(glyph, &sy.name, short(&self.idx.files[sy.file].path), format!("sym:{s}"));
+        match self.sym_status(s) {
+            Some("added") => l.badge("NEW"),
+            Some(_) => l.badge("CHANGED"),
+            None => l,
+        }
+    }
+
+    fn sym_subtitle(&self, s: usize) -> String {
+        let sy = &self.idx.symbols[s];
+        let who = match self.sym_status(s) {
+            Some("added") => " · written by Claude",
+            Some(_) => " · changed by Claude",
+            None => "",
+        };
+        format!("{} · lines {}–{}{who}", self.idx.files[sy.file].path, sy.line, sy.end)
     }
 
     fn overview(&self) -> Inspect {
@@ -366,17 +406,17 @@ impl AtlasModel {
             if changed.is_empty() {
                 sections.push(Section::Note("Nothing written in this session yet. What Claude edits from now on is painted here.".into()));
             } else {
-                let unread: Vec<Chip> = self
+                let unread: Vec<Link> = self
                     .idx
                     .reading_order(&changed)
                     .into_iter()
                     .filter(|s| !self.understood.contains(&self.sym_key(*s)))
-                    .map(|s| Chip::new(self.sym_label(s), format!("sym:{s}")))
+                    .map(|s| self.sym_link(s))
                     .collect();
                 if !unread.is_empty() {
-                    sections.push(Section::Chips(format!("Not read yet ({}) · in reading order", unread.len()), unread));
+                    sections.push(Section::Actions(vec![Chip::new("▶ Start the reading tour", "tour").primary()]));
+                    sections.push(Section::Links(format!("Not read yet ({}) · in reading order", unread.len()), unread));
                 }
-                sections.push(Section::Actions(vec![Chip::new("▶ Reading tour", "tour")]));
             }
             if !self.prov.turns.is_empty() {
                 let chips = self.prov.turns.iter().rev().take(8).map(|t| Chip::new(format!("#{}  {}", t.n, t.prompt), "")).collect();
@@ -405,44 +445,40 @@ impl AtlasModel {
         let code = self.snippet(s, 200);
         let known = self.explained.borrow().get(&key).cloned().or_else(|| atlas::cached_summary(path, &code).map(Ok));
         match known {
-            Some(Ok(t)) => sections.push(Section::Note(format!("✦ {t}"))),
+            Some(Ok(t)) => sections.push(Section::Explain(t)),
             Some(Err(e)) => sections.push(Section::Warn(format!("Couldn't explain it: {e}"))),
-            None if self.asking.borrow().contains(&key) => sections.push(Section::Note("✦ Asking Claude Haiku…".into())),
-            None => sections.push(Section::Actions(vec![Chip::new("✦ Explain in plain words (Haiku)", format!("explain:{s}"))])),
+            None if self.asking.borrow().contains(&key) => sections.push(Section::Explain("Asking Claude Haiku…".into())),
+            None => sections.push(Section::Actions(vec![Chip::new("✦ Explain in plain words", format!("explain:{s}"))])),
         }
-        sections.push(Section::Code(format!("{}:{}", short(path), sy.line), self.snippet(s, 18)));
-        let mut facts = vec![("Lines".to_string(), format!("{}–{} ({})", sy.line, sy.end, sy.end - sy.line + 1))];
-        if let Some(st) = self.sym_status(s) {
-            facts.push(("This session".into(), if st == "added" { "written by Claude".into() } else { "changed by Claude".into() }));
+        sections.push(self.code_card(s, 24));
+        let got = self.understood.contains(&self.sym_key(s));
+        let mut acts = vec![];
+        if tour.is_some() {
+            acts.push(Chip::new("✓ Got it, next →", "tour:next").primary());
+            acts.push(Chip::new("← Back", "tour:prev"));
+        } else if self.session.is_some() {
+            let c = Chip::new(if got { "✓ Understood · undo" } else { "✓ I understand this" }, format!("got:{s}"));
+            acts.push(if got { c } else { c.primary() });
         }
-        sections.push(Section::Facts(facts));
+        acts.push(Chip::new("Open code", format!("open:{s}")));
+        acts.push(Chip::new("Ask Claude", format!("ask:{s}")));
+        sections.push(Section::Actions(acts));
         let turns = self.prov.turns_in(path, sy.line, sy.end);
         if !turns.is_empty() {
             let chips = turns
                 .iter()
                 .map(|(t, n)| Chip::new(format!("#{t} · {n} lines · {}", self.prov.prompt(*t).unwrap_or("")), ""))
                 .collect();
-            sections.push(Section::Chips("Why it is here (prompts that wrote it)".into(), chips));
+            sections.push(Section::Chips("Why it is here · the prompts that wrote it".into(), chips));
         }
         let callers = self.idx.callers(s);
         if !callers.is_empty() {
-            sections.push(Section::Chips(format!("Called by ({})", callers.len()), callers.iter().map(|&c| Chip::new(self.sym_label(c), format!("sym:{c}"))).collect()));
+            sections.push(Section::Links(format!("Called by ({})", callers.len()), callers.iter().map(|&c| self.sym_link(c)).collect()));
         }
         let callees = self.idx.callees(s);
         if !callees.is_empty() {
-            sections.push(Section::Chips(format!("Calls ({})", callees.len()), callees.iter().map(|&c| Chip::new(self.sym_label(c), format!("sym:{c}"))).collect()));
+            sections.push(Section::Links(format!("Calls ({})", callees.len()), callees.iter().map(|&c| self.sym_link(c)).collect()));
         }
-        let got = self.understood.contains(&self.sym_key(s));
-        let mut acts = vec![];
-        if tour.is_some() {
-            acts.push(Chip::new("← Back", "tour:prev"));
-            acts.push(Chip::new("✓ Got it, next →", "tour:next"));
-        } else if self.session.is_some() {
-            acts.push(Chip::new(if got { "✓ Understood (undo)" } else { "✓ I understand this" }, format!("got:{s}")));
-        }
-        acts.push(Chip::new("Open code", format!("open:{s}")));
-        acts.push(Chip::new("Ask Claude", format!("ask:{s}")));
-        sections.push(Section::Actions(acts));
         if tour.is_some() {
             sections.push(Section::Actions(vec![Chip::new("Stop the tour", "tour:stop")]));
         }
@@ -451,7 +487,7 @@ impl AtlasModel {
             SymKind::Type => "type",
             SymKind::Model => "model",
         };
-        Inspect { kind: if tour.is_some() { "reading tour".into() } else { kind.into() }, title: sy.name.clone(), subtitle: format!("{path}:{}", sy.line), sections }
+        Inspect { kind: if tour.is_some() { "reading tour".into() } else { kind.into() }, title: sy.name.clone(), subtitle: self.sym_subtitle(s), sections }
     }
 }
 
@@ -640,7 +676,7 @@ impl Model for AtlasModel {
 
     fn act(&mut self, action: &str) -> Reaction {
         let (verb, arg) = action.split_once(':').unwrap_or((action, ""));
-        let sym = arg.parse::<usize>().ok().filter(|&s| s < self.idx.symbols.len());
+        let sym = arg.parse::<usize>().ok().filter(|&s| s < self.idx.symbols.len()).or_else(|| self.idx.symbols.iter().position(|s| s.name == arg));
         match (verb, sym) {
             ("clear", _) => {
                 if self.tour.is_some() {
@@ -745,42 +781,49 @@ impl Model for AtlasModel {
             Ref::File(f) => {
                 let fl = &self.idx.files[*f];
                 let syms = self.idx.symbols_in(*f);
-                let chips = syms
+                let links = syms
                     .iter()
                     .map(|&s| {
-                        let mark = match self.sym_status(s) {
-                            Some("added") => "＋ ",
-                            Some(_) => "± ",
-                            None => "",
-                        };
-                        Chip::new(format!("{mark}{}", self.idx.symbols[s].name), format!("sym:{s}"))
+                        let mut l = self.sym_link(s);
+                        l.sub = format!("line {}", self.idx.symbols[s].line);
+                        l
                     })
                     .collect();
-                let mut sections = vec![Section::Facts(vec![("Lines".into(), fl.lines.to_string()), ("Module".into(), fl.module.clone())])];
-                sections.push(Section::Chips(format!("Defines ({})", syms.len()), chips));
-                sections.push(Section::Actions(vec![Chip::new("Show its functions", format!("file:{f}"))]));
-                Inspect { kind: "file".into(), title: short(&fl.path).to_string(), subtitle: fl.path.clone(), sections }
+                let mut sections = vec![Section::Stats(vec![
+                    (fl.lines.to_string(), "lines".into()),
+                    (syms.len().to_string(), "symbols".into()),
+                    (syms.iter().filter(|&&s| self.sym_status(s).is_some()).count().to_string(), "changed".into()),
+                ])];
+                sections.push(Section::Actions(vec![Chip::new("Show its functions", format!("file:{f}")).primary()]));
+                sections.push(Section::Links(format!("Defines ({})", syms.len()), links));
+                Inspect { kind: "file".into(), title: short(&fl.path).to_string(), subtitle: format!("{} · module {}", fl.path, fl.module), sections }
             }
             Ref::Module(m) => {
                 let files = self.idx.files_in(m);
-                let chips = files.iter().map(|&f| Chip::new(short(&self.idx.files[f].path), format!("file:{f}"))).collect();
+                let links = files
+                    .iter()
+                    .map(|&f| {
+                        let n = self.idx.symbols_in(f).len();
+                        Link::new("≡", short(&self.idx.files[f].path), format!("{n} symbols"), format!("file:{f}"))
+                    })
+                    .collect();
                 let mk = |s: usize| self.idx.files[self.idx.symbols[s].file].module.clone();
                 let edges = self.idx.group_edges(mk);
-                let ins: Vec<Chip> = edges.iter().filter(|((_, b), _)| b == m).map(|((a, _), n)| Chip::new(format!("{a} · {n}"), format!("module:{a}"))).collect();
-                let outs: Vec<Chip> = edges.iter().filter(|((a, _), _)| a == m).map(|((_, b), n)| Chip::new(format!("{b} · {n}"), format!("module:{b}"))).collect();
+                let ins: Vec<Link> = edges.iter().filter(|((_, b), _)| b == m).map(|((a, _), n)| Link::new("▣", a, format!("{n} calls"), format!("module:{a}"))).collect();
+                let outs: Vec<Link> = edges.iter().filter(|((a, _), _)| a == m).map(|((_, b), n)| Link::new("▣", b, format!("{n} calls"), format!("module:{b}"))).collect();
                 let mut sections = vec![Section::Stats(vec![
                     (files.len().to_string(), "files".into()),
                     (files.iter().map(|&f| self.idx.symbols_in(f).len()).sum::<usize>().to_string(), "symbols".into()),
                     (self.changed_in(&files).to_string(), "changed".into()),
                 ])];
-                sections.push(Section::Chips("Files".into(), chips));
+                sections.push(Section::Actions(vec![Chip::new("Open the module", format!("module:{m}")).primary()]));
+                sections.push(Section::Links("Files".into(), links));
                 if !ins.is_empty() {
-                    sections.push(Section::Chips("Used by".into(), ins));
+                    sections.push(Section::Links("Used by".into(), ins));
                 }
                 if !outs.is_empty() {
-                    sections.push(Section::Chips("Uses".into(), outs));
+                    sections.push(Section::Links("Uses".into(), outs));
                 }
-                sections.push(Section::Actions(vec![Chip::new("Open the module", format!("module:{m}"))]));
                 Inspect { kind: "module".into(), title: m.clone(), subtitle: String::new(), sections }
             }
         })

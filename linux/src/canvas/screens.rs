@@ -495,75 +495,247 @@ pub fn file(path: &Path, line: Option<u32>, on_open: OpenFn) -> gtk::Widget {
         return with_file_header(path, l.upcast());
     }
     let text = String::from_utf8_lossy(&bytes).to_string();
-    let buf = gtk::TextBuffer::new(None);
-    buf.set_text(&text);
-    let view = gtk::TextView::with_buffer(&buf);
-    view.set_editable(false);
-    view.set_monospace(true);
-    view.set_left_margin(16);
-    view.set_top_margin(12);
-    view.set_bottom_margin(24);
-    view.set_wrap_mode(gtk::WrapMode::None);
-    let scroll = gtk::ScrolledWindow::new();
-    scroll.set_vexpand(true);
-    scroll.set_child(Some(&view));
-    // Follow edits on disk (Claude changing the file), keeping the scroll position.
+    code_page(path, &text, line)
+}
+
+/// A text file: toolbar (language, size, its functions, search, open elsewhere) over the code.
+fn code_page(path: &Path, text: &str, line: Option<u32>) -> gtk::Widget {
+    let ext = crate::code::ext_of(path);
+    let code = crate::code::Code::new(text, &ext, 1, false);
+
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    bar.add_css_class("code-bar");
+    let name = label(&path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), &["code-name"]);
+    bar.append(&name);
+    let lang = label(crate::code::lang_name(&ext), &["code-lang"]);
+    bar.append(&lang);
+    let info = label("", &["code-info"]);
+    let set_info = {
+        let (info, code) = (info.clone(), code.clone());
+        move |bytes: usize| {
+            let kb = if bytes >= 1024 { format!("{:.1} KB", bytes as f64 / 1024.0) } else { format!("{bytes} B") };
+            info.set_text(&format!("{} lines · {kb}", code.lines()));
+        }
+    };
+    set_info(text.len());
+    bar.append(&info);
+    let live = label("● updated", &["code-live"]);
+    live.set_visible(false);
+    bar.append(&live);
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    bar.append(&spacer);
+
+    // the file's functions and types, from the same reader Code Atlas uses
+    let syms_btn = gtk::MenuButton::new();
+    syms_btn.set_icon_name("view-list-bullet-symbolic");
+    syms_btn.set_tooltip_text(Some("Functions and types in this file"));
+    syms_btn.add_css_class("flat");
+    let pop = gtk::Popover::new();
+    pop.add_css_class("code-syms");
+    syms_btn.set_popover(Some(&pop));
+    let fill_syms = {
+        let (pop, code, btn) = (pop.clone(), code.clone(), syms_btn.clone());
+        let p = path.to_string_lossy().to_string();
+        move |text: &str| {
+            let syms = claude_deck::atlas::Lang::of(&p).map(|l| claude_deck::atlas::symbols_of(l, &p, text)).unwrap_or_default();
+            btn.set_visible(!syms.is_empty());
+            let list = gtk::ListBox::new();
+            list.set_selection_mode(gtk::SelectionMode::None);
+            list.add_css_class("code-sym-list");
+            for (n, kind, l, _, _) in syms {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let glyph = match kind {
+                    claude_deck::atlas::SymKind::Function => "ƒ",
+                    claude_deck::atlas::SymKind::Type => "T",
+                    claude_deck::atlas::SymKind::Model => "▦",
+                };
+                row.append(&label(glyph, &["code-sym-kind"]));
+                let nl = label(&n, &["code-sym-name"]);
+                nl.set_hexpand(true);
+                row.append(&nl);
+                row.append(&label(&l.to_string(), &["code-sym-line"]));
+                let r = gtk::ListBoxRow::new();
+                r.set_child(Some(&row));
+                let (c, pp) = (code.clone(), pop.clone());
+                let g = gtk::GestureClick::new();
+                g.connect_released(move |_, _, _, _| {
+                    pp.popdown();
+                    c.mark_line(l);
+                    c.scroll_to(l, true);
+                });
+                r.add_controller(g);
+                list.append(&r);
+            }
+            let sc = gtk::ScrolledWindow::new();
+            sc.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+            sc.set_max_content_height(420);
+            sc.set_propagate_natural_height(true);
+            sc.set_child(Some(&list));
+            pop.set_child(Some(&sc));
+        }
+    };
+    fill_syms(text);
+    bar.append(&syms_btn);
+
+    let find_btn = gtk::ToggleButton::new();
+    find_btn.set_icon_name("system-search-symbolic");
+    find_btn.set_tooltip_text(Some("Find (Ctrl+F)"));
+    find_btn.add_css_class("flat");
+    bar.append(&find_btn);
+
+    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
+    copy.add_css_class("flat");
+    copy.set_tooltip_text(Some("Copy path"));
+    let ps = path.to_string_lossy().to_string();
+    copy.connect_clicked(move |b| b.clipboard().set_text(&ps));
+    bar.append(&copy);
+    let ext_btn = gtk::Button::from_icon_name("document-open-symbolic");
+    ext_btn.add_css_class("flat");
+    ext_btn.set_tooltip_text(Some("Open with the default app"));
+    let file = gio::File::for_path(path);
+    ext_btn.connect_clicked(move |b| {
+        let win = b.root().and_then(|r| r.downcast::<gtk::Window>().ok());
+        gtk::FileLauncher::new(Some(&file)).launch(win.as_ref(), None::<&gio::Cancellable>, |_| {});
+    });
+    bar.append(&ext_btn);
+
+    // Ctrl+F: matches light up, Enter / Shift+Enter walk them
+    let find_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    find_bar.add_css_class("code-find");
+    let entry = gtk::SearchEntry::new();
+    entry.set_placeholder_text(Some("Find in file"));
+    entry.set_hexpand(true);
+    find_bar.append(&entry);
+    let count = label("", &["code-info"]);
+    find_bar.append(&count);
+    let prev = gtk::Button::from_icon_name("go-up-symbolic");
+    let next = gtk::Button::from_icon_name("go-down-symbolic");
+    for b in [&prev, &next] {
+        b.add_css_class("flat");
+        find_bar.append(b);
+    }
+    let find_rev = gtk::Revealer::new();
+    find_rev.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    find_rev.set_transition_duration(140);
+    find_rev.set_child(Some(&find_bar));
+    {
+        let (c, count) = (code.clone(), count.clone());
+        entry.connect_search_changed(move |e| {
+            let n = c.find(&e.text());
+            count.set_text(&if e.text().is_empty() { String::new() } else if n == 0 { "no results".into() } else { format!("{n} found") });
+            if n > 0 {
+                c.next_match(false);
+                count.set_text(&format!("1 of {n}"));
+            }
+        });
+    }
+    let step = {
+        let (c, count) = (code.clone(), count.clone());
+        move |back: bool| {
+            let n = c.find_count();
+            if let Some(i) = c.next_match(back) {
+                count.set_text(&format!("{i} of {n}"));
+            }
+        }
+    };
+    {
+        let s = step.clone();
+        entry.connect_activate(move |_| s(false));
+        let s = step.clone();
+        next.connect_clicked(move |_| s(false));
+        let s = step.clone();
+        prev.connect_clicked(move |_| s(true));
+    }
+    {
+        let (rev, e, c) = (find_rev.clone(), entry.clone(), code.clone());
+        find_btn.connect_toggled(move |b| {
+            rev.set_reveal_child(b.is_active());
+            if b.is_active() {
+                e.grab_focus();
+            } else {
+                c.find("");
+                c.view.grab_focus();
+            }
+        });
+    }
+    {
+        let fb = find_btn.clone();
+        entry.connect_stop_search(move |_| fb.set_active(false));
+        let k = gtk::EventControllerKey::new();
+        let s = step.clone();
+        k.connect_key_pressed(move |_, key, _, m| {
+            if key == gtk::gdk::Key::Return && m.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+                s(true);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        entry.add_controller(k);
+    }
+
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.add_css_class("code-page");
+    root.append(&bar);
+    root.append(&find_rev);
+    root.append(&code.root);
+    {
+        let (fb, e) = (find_btn.clone(), entry.clone());
+        let k = gtk::EventControllerKey::new();
+        k.set_propagation_phase(gtk::PropagationPhase::Capture);
+        k.connect_key_pressed(move |_, key, _, m| {
+            if m.contains(gtk::gdk::ModifierType::CONTROL_MASK) && (key == gtk::gdk::Key::f || key == gtk::gdk::Key::F) {
+                fb.set_active(true);
+                e.grab_focus();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        root.add_controller(k);
+    }
+
+    // follow edits on disk (Claude changing the file): keep the place, paint what changed
     if let Ok(mon) = gio::File::for_path(path).monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
-        // Weak refs: the view owns the monitor, not the other way round.
-        let (p, b, sc) = (path.to_path_buf(), buf.downgrade(), scroll.downgrade());
+        let (p, c, live) = (path.to_path_buf(), code.clone(), live.downgrade());
+        let pending = Rc::new(std::cell::Cell::new(false));
         mon.connect_changed(move |_, _, _, ev| {
             if !matches!(ev, gio::FileMonitorEvent::ChangesDoneHint | gio::FileMonitorEvent::Created | gio::FileMonitorEvent::MovedIn | gio::FileMonitorEvent::Renamed) {
                 return;
             }
-            let (Some(b), Some(sc)) = (b.upgrade(), sc.upgrade()) else { return };
-            let Ok(bytes) = std::fs::read(&p) else { return };
-            if bytes.len() > 4 * 1024 * 1024 {
+            // several events per save: reload once
+            if pending.replace(true) {
                 return;
             }
-            let adj = sc.vadjustment();
-            let v = adj.value();
-            b.set_text(&String::from_utf8_lossy(&bytes));
-            glib::idle_add_local_once(move || adj.set_value(v.min(adj.upper() - adj.page_size()).max(0.0)));
+            let (p, c, live, pending, set_info, fill_syms) = (p.clone(), c.clone(), live.clone(), pending.clone(), set_info.clone(), fill_syms.clone());
+            glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+                pending.set(false);
+                let Ok(bytes) = std::fs::read(&p) else { return };
+                if bytes.len() > 4 * 1024 * 1024 {
+                    return;
+                }
+                let t = String::from_utf8_lossy(&bytes).to_string();
+                c.reload(&t);
+                set_info(bytes.len());
+                fill_syms(&t);
+                if let Some(l) = live.upgrade() {
+                    l.set_visible(true);
+                    let l2 = l.downgrade();
+                    glib::timeout_add_local_once(std::time::Duration::from_secs(4), move || {
+                        if let Some(l) = l2.upgrade() {
+                            l.set_visible(false);
+                        }
+                    });
+                }
+            });
         });
-        // The closure owns the monitor: it lives, and stops, with the view.
-        scroll.connect_destroy(move |_| {
+        // the closure owns the monitor: it lives, and stops, with the view
+        code.root.connect_destroy(move |_| {
             mon.cancel();
         });
     }
-    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    head.set_margin_start(16);
-    head.set_margin_end(10);
-    head.set_margin_top(6);
-    head.set_margin_bottom(6);
-    let title = label(&crate::model::short_path(&path.to_string_lossy()), &["dim-label", "caption"]);
-    title.set_hexpand(true);
-    title.set_ellipsize(gtk::pango::EllipsizeMode::Start);
-    head.append(&title);
-    let ext = gtk::Button::from_icon_name("document-open-symbolic");
-    ext.add_css_class("flat");
-    ext.set_tooltip_text(Some("Open with the default app"));
-    let file = gio::File::for_path(path);
-    ext.connect_clicked(move |b| {
-        let win = b.root().and_then(|r| r.downcast::<gtk::Window>().ok());
-        gtk::FileLauncher::new(Some(&file)).launch(win.as_ref(), None::<&gio::Cancellable>, |_| {});
-    });
-    head.append(&ext);
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    root.append(&head);
-    root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    root.append(&scroll);
     if let Some(l) = line.filter(|l| *l > 0) {
-        let tag = buf.create_tag(Some("hl"), &[("paragraph-background", &"rgba(217,119,87,0.22)")]);
-        if let (Some(tag), Some(start)) = (tag, buf.iter_at_line(l as i32 - 1)) {
-            let mut end = start;
-            end.forward_to_line_end();
-            buf.apply_tag(&tag, &start, &end);
-            let v = view.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(120), move || {
-                let mut it = v.buffer().iter_at_line(l as i32 - 1).unwrap_or(v.buffer().start_iter());
-                v.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.3);
-            });
-        }
+        code.mark_line(l);
+        code.scroll_to(l, false);
     }
     root.upcast()
 }

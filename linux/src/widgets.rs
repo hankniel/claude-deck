@@ -233,6 +233,46 @@ button.task-pill.task-state { min-height: 22px; padding: 0 9px; border-radius: 9
 .insp-chip.inert { opacity: 0.8; }
 .insp-code { font-family: monospace; font-size: 12px; padding: 8px 10px; border-radius: 8px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.12); }
 .insp-btn { min-height: 26px; padding: 2px 10px; }
+.insp-src { margin-top: 8px; border-radius: 10px; border: 1px solid alpha(currentColor, 0.12); background-color: alpha(currentColor, 0.035); }
+.insp-src-head { padding: 2px 4px 2px 4px; border-bottom: 1px solid alpha(currentColor, 0.08); }
+.insp-src-link { padding: 2px 6px; min-height: 24px; }
+.insp-src-link:hover .insp-src-title { color: @accent_color; }
+.insp-src-title { font-family: "JetBrains Mono", monospace; font-size: 11px; opacity: 0.8; }
+.insp-src-btn { min-height: 24px; min-width: 24px; padding: 0; }
+.insp-src-more { font-size: 11.5px; min-height: 26px; border-top: 1px solid alpha(currentColor, 0.08); border-radius: 0 0 10px 10px; }
+.insp-links { margin-top: 2px; }
+.insp-link { padding: 4px 8px; min-height: 26px; border-radius: 7px; }
+button.insp-link:hover { background-color: alpha(@accent_color, 0.10); }
+button.insp-link:hover .insp-link-title { color: @accent_color; }
+.insp-link-glyph { font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 700; min-width: 18px; padding: 0 2px; border-radius: 5px; background-color: alpha(@accent_color, 0.13); color: @accent_color; }
+.insp-link-title { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 600; }
+.insp-link-sub { font-size: 11px; opacity: 0.5; }
+.insp-badge { font-size: 9px; font-weight: 800; letter-spacing: 0.5px; padding: 0 5px; border-radius: 4px; }
+.badge-new { background-color: alpha(#3fb96f, 0.18); color: #3fb96f; }
+.badge-changed { background-color: alpha(#f0a03c, 0.18); color: #e0902c; }
+.insp-ai { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background-image: linear-gradient(135deg, alpha(@accent_color, 0.13), alpha(#b48cff, 0.08)); border: 1px solid alpha(@accent_color, 0.25); }
+.insp-ai-h { font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: @accent_color; }
+.insp-ai-text { font-size: 12.5px; line-height: 1.4; }
+.insp-chip.inert { opacity: 0.85; font-family: inherit; font-size: 12px; border-radius: 8px; border: none; border-left: 3px solid alpha(@accent_color, 0.6); background-color: alpha(currentColor, 0.04); padding: 6px 10px; }
+textview.code-view { font-family: "JetBrains Mono", monospace; font-size: 10.5pt; font-feature-settings: "calt" 0, "liga" 0; background-color: transparent; }
+textview.code-view text { background-color: transparent; }
+textview.code-view text selection { background-color: alpha(@accent_color, 0.32); }
+textview.code-view.compact { font-size: 11.5px; }
+.code-gutter { font-family: "JetBrains Mono", monospace; font-size: 10pt; box-shadow: inset -1px 0 alpha(currentColor, 0.07); }
+.code-gutter.compact { font-size: 11px; }
+.code-bar { padding: 4px 8px 4px 16px; min-height: 36px; border-bottom: 1px solid alpha(currentColor, 0.08); }
+.code-bar button { min-height: 28px; min-width: 28px; padding: 0 4px; }
+.code-name { font-weight: 700; font-size: 13px; }
+.code-lang { font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background-color: alpha(@accent_color, 0.14); color: @accent_color; }
+.code-info { font-size: 11.5px; opacity: 0.55; }
+.code-live { font-size: 11px; font-weight: 700; color: #3fb96f; }
+.code-find { padding: 6px 10px 6px 16px; border-bottom: 1px solid alpha(currentColor, 0.08); background-color: alpha(currentColor, 0.025); }
+.code-syms list { background: none; }
+.code-sym-list row { padding: 4px 8px; border-radius: 6px; }
+.code-sym-list row:hover { background-color: alpha(@accent_color, 0.12); }
+.code-sym-kind { font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 11px; min-width: 16px; color: @accent_color; }
+.code-sym-name { font-family: "JetBrains Mono", monospace; font-size: 12px; }
+.code-sym-line { font-size: 11px; opacity: 0.5; }
 .sev { font-size: 0.75em; font-weight: 700; padding: 1px 8px; border-radius: 999px; min-width: 52px; }
 .sev-high { background-color: alpha(#e5484d, 0.16); color: #d13a3f; }
 .sev-medium { background-color: alpha(#f0902e, 0.18); color: #c26a10; }

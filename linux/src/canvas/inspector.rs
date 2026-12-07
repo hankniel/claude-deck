@@ -24,8 +24,12 @@ pub enum Section {
     Stats(Vec<(String, String)>),
     /// A heading and clickable chips.
     Chips(String, Vec<Chip>),
-    /// A heading and monospaced text with a Copy button.
-    Code(String, String),
+    /// Code with colours and line numbers, a Copy button, and (with `open`) a link to the file.
+    Code(Code),
+    /// A heading and rows that each lead somewhere (functions, files, modules).
+    Links(String, Vec<Link>),
+    /// A plain-words explanation, set apart from the facts.
+    Explain(String),
     /// Buttons.
     Actions(Vec<Chip>),
 }
@@ -34,11 +38,59 @@ pub struct Chip {
     pub label: String,
     /// Handed to `Model::act`; empty for an inert chip.
     pub action: String,
+    /// The main button of a row of actions.
+    pub primary: bool,
 }
 
 impl Chip {
     pub fn new(label: impl Into<String>, action: impl Into<String>) -> Chip {
-        Chip { label: label.into(), action: action.into() }
+        Chip { label: label.into(), action: action.into(), primary: false }
+    }
+
+    pub fn primary(mut self) -> Chip {
+        self.primary = true;
+        self
+    }
+}
+
+pub struct Code {
+    pub heading: String,
+    pub text: String,
+    /// File extension that picks the colours ("sql", "py"…).
+    pub ext: String,
+    /// Line number of the first line (1 for a snippet without a file).
+    pub first: u32,
+    /// Action for the heading link and "show all" (empty: none).
+    pub open: String,
+    /// Lines left out at the end.
+    pub more: u32,
+}
+
+impl Code {
+    pub fn sql(heading: impl Into<String>, text: impl Into<String>) -> Section {
+        Section::Code(Code { heading: heading.into(), text: text.into(), ext: "sql".into(), first: 1, open: String::new(), more: 0 })
+    }
+}
+
+pub struct Link {
+    /// A short glyph: ƒ for a function, T for a type, a file or module mark…
+    pub glyph: String,
+    pub title: String,
+    /// Dim text on the right (a file name, a count).
+    pub sub: String,
+    pub action: String,
+    /// A small tag after the title (NEW, CHANGED).
+    pub badge: String,
+}
+
+impl Link {
+    pub fn new(glyph: impl Into<String>, title: impl Into<String>, sub: impl Into<String>, action: impl Into<String>) -> Link {
+        Link { glyph: glyph.into(), title: title.into(), sub: sub.into(), action: action.into(), badge: String::new() }
+    }
+
+    pub fn badge(mut self, b: impl Into<String>) -> Link {
+        self.badge = b.into();
+        self
     }
 }
 
@@ -54,7 +106,7 @@ impl Panel {
         let sc = gtk::ScrolledWindow::new();
         sc.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         sc.set_child(Some(&body));
-        sc.set_width_request(310);
+        sc.set_width_request(360);
         sc.add_css_class("insp-scroll");
         let root = gtk::Revealer::new();
         root.set_transition_type(gtk::RevealerTransitionType::SlideLeft);
@@ -154,25 +206,104 @@ impl Panel {
                     }
                     self.body.append(&fb);
                 }
-                Section::Code(heading, code) => {
-                    let h = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                    let hl = label(&heading.to_uppercase(), &["insp-h"]);
-                    hl.set_hexpand(true);
-                    h.append(&hl);
-                    let copy = gtk::Button::with_label("Copy");
-                    copy.add_css_class("insp-btn");
-                    let text = code.clone();
+                Section::Code(c) => {
+                    let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    card.add_css_class("insp-src");
+                    let h = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                    h.add_css_class("insp-src-head");
+                    if c.open.is_empty() {
+                        let hl = label(&c.heading, &["insp-src-title"]);
+                        hl.set_hexpand(true);
+                        hl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+                        h.append(&hl);
+                    } else {
+                        let b = gtk::Button::new();
+                        b.add_css_class("flat");
+                        b.add_css_class("insp-src-link");
+                        b.set_tooltip_text(Some("Open the file here"));
+                        let bl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                        bl.append(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+                        let hl = label(&c.heading, &["insp-src-title"]);
+                        hl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+                        bl.append(&hl);
+                        b.set_child(Some(&bl));
+                        b.set_hexpand(true);
+                        b.set_halign(gtk::Align::Start);
+                        let (a, o) = (act.clone(), c.open.clone());
+                        b.connect_clicked(move |_| a(o.clone()));
+                        h.append(&b);
+                        let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                        sp.set_hexpand(true);
+                        h.append(&sp);
+                    }
+                    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
+                    copy.add_css_class("flat");
+                    copy.add_css_class("insp-src-btn");
+                    copy.set_tooltip_text(Some("Copy"));
+                    let text = c.text.clone();
                     copy.connect_clicked(move |b| {
                         b.clipboard().set_text(&text);
-                        b.set_label("Copied");
+                        b.set_icon_name("object-select-symbolic");
                     });
                     h.append(&copy);
-                    self.body.append(&h);
-                    let l = label(&code, &["insp-code"]);
-                    l.set_selectable(true);
+                    card.append(&h);
+                    let code = crate::code::Code::new(&c.text, &c.ext, c.first, true);
+                    card.append(&code.root);
+                    if c.more > 0 && !c.open.is_empty() {
+                        let more = gtk::Button::with_label(&format!("Show all · {} more lines", c.more));
+                        more.add_css_class("flat");
+                        more.add_css_class("insp-src-more");
+                        let (a, o) = (act.clone(), c.open.clone());
+                        more.connect_clicked(move |_| a(o.clone()));
+                        card.append(&more);
+                    }
+                    self.body.append(&card);
+                }
+                Section::Links(heading, links) => {
+                    self.body.append(&label(&heading.to_uppercase(), &["insp-h"]));
+                    let list = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                    list.add_css_class("insp-links");
+                    for l in links {
+                        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                        row.append(&label(&l.glyph, &["insp-link-glyph"]));
+                        let t = label(&l.title, &["insp-link-title"]);
+                        t.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                        row.append(&t);
+                        if !l.badge.is_empty() {
+                            row.append(&label(&l.badge, &["insp-badge", &format!("badge-{}", l.badge.to_lowercase())]));
+                        }
+                        let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                        sp.set_hexpand(true);
+                        row.append(&sp);
+                        let sub = label(&l.sub, &["insp-link-sub"]);
+                        sub.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+                        sub.set_max_width_chars(18);
+                        row.append(&sub);
+                        if l.action.is_empty() {
+                            row.add_css_class("insp-link");
+                            list.append(&row);
+                        } else {
+                            let b = gtk::Button::new();
+                            b.add_css_class("flat");
+                            b.add_css_class("insp-link");
+                            b.set_child(Some(&row));
+                            let (a, ac) = (act.clone(), l.action.clone());
+                            b.connect_clicked(move |_| a(ac.clone()));
+                            list.append(&b);
+                        }
+                    }
+                    self.body.append(&list);
+                }
+                Section::Explain(t) => {
+                    let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                    card.add_css_class("insp-ai");
+                    card.append(&label("✦ IN PLAIN WORDS", &["insp-ai-h"]));
+                    let l = label("", &["insp-ai-text"]);
+                    l.set_markup(&ticks_markup(&t));
                     l.set_wrap(true);
-                    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-                    self.body.append(&l);
+                    l.set_selectable(true);
+                    card.append(&l);
+                    self.body.append(&card);
                 }
                 Section::Actions(chips) => {
                     // buttons wrap onto more lines rather than widening the panel
@@ -185,6 +316,9 @@ impl Panel {
                     for c in chips {
                         let btn = gtk::Button::with_label(&c.label);
                         btn.add_css_class("insp-btn");
+                        if c.primary {
+                            btn.add_css_class("suggested-action");
+                        }
                         btn.set_halign(gtk::Align::Start);
                         let a = act.clone();
                         btn.connect_clicked(move |_| a(c.action.clone()));
@@ -228,4 +362,19 @@ fn chip(c: &Chip, act: &Rc<dyn Fn(String)>) -> gtk::Widget {
     let action = c.action.clone();
     b.connect_clicked(move |_| a(action.clone()));
     b.upcast()
+}
+
+/// `code` spans as monospace, the rest escaped.
+fn ticks_markup(t: &str) -> String {
+    t.split('`')
+        .enumerate()
+        .map(|(i, part)| {
+            let e = gtk::glib::markup_escape_text(part);
+            if i % 2 == 1 {
+                format!("<span font_family=\"JetBrains Mono, monospace\" size=\"92%\">{e}</span>")
+            } else {
+                e.to_string()
+            }
+        })
+        .collect()
 }
