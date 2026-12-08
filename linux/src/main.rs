@@ -37,6 +37,11 @@ fn main() -> glib::ExitCode {
     // Tabs must never inherit an account from the shell that started the app.
     std::env::remove_var("CLAUDE_CONFIG_DIR");
     std::env::remove_var("CLAUDE_DECK_ACCOUNT");
+    // GTK 4's ibus module defaults to sync mode 1, whose post-processing in ibus 1.5.29 drops
+    // hide-preedit ('h'): Vietnamese IMEs (Bamboo) leave duplicated text and a hidden cursor.
+    if std::env::var_os("IBUS_ENABLE_SYNC_MODE").is_none() {
+        std::env::set_var("IBUS_ENABLE_SYNC_MODE", "2");
+    }
 
     let app = adw::Application::builder()
         .application_id(APP_ID)
@@ -112,7 +117,7 @@ const SHORTCUTS_UI: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
             <child><object class="GtkShortcutsShortcut"><property name="title">Close tab</property><property name="accelerator">&lt;Ctrl&gt;&lt;Shift&gt;w</property></object></child>
             <child><object class="GtkShortcutsShortcut"><property name="title">Next / previous terminal</property><property name="accelerator">&lt;Ctrl&gt;Page_Down &lt;Ctrl&gt;Page_Up</property></object></child>
             <child><object class="GtkShortcutsShortcut"><property name="title">Go to terminal 1–9</property><property name="accelerator">&lt;Alt&gt;1...9</property></object></child>
-            <child><object class="GtkShortcutsShortcut"><property name="title">Copy / paste</property><property name="accelerator">&lt;Ctrl&gt;&lt;Shift&gt;c &lt;Ctrl&gt;&lt;Shift&gt;v</property></object></child>
+            <child><object class="GtkShortcutsShortcut"><property name="title">Copy / paste</property><property name="accelerator">&lt;Ctrl&gt;&lt;Shift&gt;c &lt;Ctrl&gt;&lt;Shift&gt;v &lt;Alt&gt;v</property></object></child>
             <child><object class="GtkShortcutsShortcut"><property name="title">Find in terminal (Enter: older, Shift+Enter: newer)</property><property name="accelerator">&lt;Ctrl&gt;&lt;Shift&gt;f</property></object></child>
             <child><object class="GtkShortcutsShortcut"><property name="title">Zoom in / out / reset</property><property name="accelerator">&lt;Ctrl&gt;plus &lt;Ctrl&gt;minus &lt;Ctrl&gt;0</property></object></child>
             <child><object class="GtkShortcutsShortcut"><property name="title">Newline in Claude's prompt</property><property name="accelerator">&lt;Shift&gt;Return</property></object></child>

@@ -920,7 +920,7 @@ impl Deck {
             ("win.prev-tab", &["<Ctrl>Page_Up", "<Ctrl><Shift>bracketleft"]),
             ("win.copy", &["<Ctrl><Shift>c"]),
             ("win.find", &["<Ctrl><Shift>f"]),
-            ("win.paste", &["<Ctrl><Shift>v"]),
+            ("win.paste", &["<Ctrl><Shift>v", "<Alt>v"]),
             ("win.toggle-sidebar", &["F9", "<Ctrl><Shift>b"]),
             ("win.toggle-panel", &["<Ctrl>grave"]),
             ("win.settings", &["<Ctrl>comma"]),

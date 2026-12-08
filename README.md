@@ -93,7 +93,7 @@ Needs GTK ≥ 4.14, libadwaita ≥ 1.5, VTE ≥ 0.76 (Ubuntu 24.04 or newer).
 
 Shortcuts: Ctrl+Shift+T new terminal, Ctrl+Shift+K start Claude, Ctrl+Shift+W close tab,
 Ctrl+` panel, Ctrl+Shift+B or F9 side bar, Ctrl+Shift+E explorer, Ctrl+Shift+P go to tab,
-Ctrl+Shift+O board, Ctrl+Shift+J Jira, Ctrl+Shift+D dashboard, Ctrl+Shift+C/V copy/paste,
+Ctrl+Shift+O board, Ctrl+Shift+J Jira, Ctrl+Shift+D dashboard, Ctrl+Shift+C/V copy/paste (Alt+V pastes too),
 Alt+1–9 terminals, Ctrl+, settings, Ctrl+? all.
 
 Development aid: `CC_DECK_SNAPSHOT=out.png cc-deck` renders the window to a PNG and quits, in a
