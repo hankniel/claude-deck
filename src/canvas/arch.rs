@@ -22,53 +22,55 @@ use super::flow::{Kind, Shape};
 pub struct Brand {
     pub name: &'static str,
     pub color: u32,
+    /// Its logo from Simple Icons: one-colour SVG on a 24×24 view box.
+    pub svg: Option<&'static str>,
     pub kind: Kind,
     keys: &'static [&'static str],
 }
 
-const fn b(name: &'static str, color: u32, kind: Kind, keys: &'static [&'static str]) -> Brand {
-    Brand { name, color, kind, keys }
+const fn b(name: &'static str, color: u32, svg: Option<&'static str>, kind: Kind, keys: &'static [&'static str]) -> Brand {
+    Brand { name, color, svg, kind, keys }
 }
 
 /// Checked in order: the first product with a matching word wins.
 pub const BRANDS: &[Brand] = &[
-    b("Kafka", 0x8A8AA0, Kind::Queue, &["kafka", "msk", "redpanda"]),
-    b("Kinesis", 0x8C4FFF, Kind::Queue, &["kinesis"]),
-    b("Pub/Sub", 0x4285F4, Kind::Queue, &["pubsub"]),
-    b("RabbitMQ", 0xFF6600, Kind::Queue, &["rabbitmq", "rabbit"]),
-    b("SQS", 0xE7157B, Kind::Queue, &["sqs"]),
-    b("Spark", 0xE25A1C, Kind::Job, &["spark", "pyspark", "emr"]),
-    b("Flink", 0xE6526F, Kind::Job, &["flink"]),
-    b("dbt", 0xFF694B, Kind::Job, &["dbt"]),
-    b("Airflow", 0x017CEE, Kind::Job, &["airflow", "composer", "mwaa"]),
-    b("Dagster", 0x7F56D9, Kind::Job, &["dagster"]),
-    b("Airbyte", 0x615EFF, Kind::Job, &["airbyte"]),
-    b("Fivetran", 0x0073FF, Kind::Job, &["fivetran"]),
-    b("Debezium", 0x91D443, Kind::Job, &["debezium"]),
-    b("Databricks", 0xFF3621, Kind::Db, &["databricks"]),
-    b("Snowflake", 0x29B5E8, Kind::Db, &["snowflake"]),
-    b("BigQuery", 0x669DF6, Kind::Db, &["bigquery", "bq"]),
-    b("Redshift", 0x8C4FFF, Kind::Db, &["redshift"]),
-    b("ClickHouse", 0xFFCC01, Kind::Db, &["clickhouse"]),
-    b("DuckDB", 0xFFF000, Kind::Db, &["duckdb"]),
-    b("PostgreSQL", 0x4169E1, Kind::Db, &["postgres", "postgresql", "pg", "oltp"]),
-    b("MySQL", 0x4479A1, Kind::Db, &["mysql", "mariadb"]),
-    b("MongoDB", 0x47A248, Kind::Db, &["mongo", "mongodb"]),
-    b("Elasticsearch", 0x00BFB3, Kind::Db, &["elasticsearch", "elastic", "opensearch"]),
-    b("Redis", 0xFF4438, Kind::Cache, &["redis", "valkey"]),
-    b("S3", 0x7AA116, Kind::Storage, &["s3", "minio"]),
-    b("GCS", 0x4285F4, Kind::Storage, &["gcs"]),
-    b("Iceberg", 0x4E8EE9, Kind::Storage, &["iceberg"]),
-    b("Firebase", 0xFFCA28, Kind::External, &["firebase"]),
-    b("Superset", 0x20A6C9, Kind::Ui, &["superset"]),
-    b("Looker", 0x4285F4, Kind::Ui, &["looker"]),
-    b("Metabase", 0x509EE3, Kind::Ui, &["metabase"]),
-    b("Tableau", 0xE97627, Kind::Ui, &["tableau"]),
-    b("Power BI", 0xF2C811, Kind::Ui, &["powerbi"]),
-    b("Kubernetes", 0x326CE5, Kind::Service, &["kubernetes", "k8s", "gke", "eks"]),
-    b("Cloud Run", 0x4285F4, Kind::Service, &["cloudrun"]),
-    b("Lambda", 0xFF9900, Kind::Job, &["lambda"]),
-    b("Claude", 0xD97757, Kind::Model, &["claude", "anthropic"]),
+    b("Kafka", 0x8A8AA0, Some(include_str!("../../assets/brands/apachekafka.svg")), Kind::Queue, &["kafka", "msk", "redpanda"]),
+    b("Kinesis", 0x8C4FFF, None, Kind::Queue, &["kinesis"]),
+    b("Pub/Sub", 0x4285F4, Some(include_str!("../../assets/brands/googlepubsub.svg")), Kind::Queue, &["pubsub"]),
+    b("RabbitMQ", 0xFF6600, Some(include_str!("../../assets/brands/rabbitmq.svg")), Kind::Queue, &["rabbitmq", "rabbit"]),
+    b("SQS", 0xE7157B, None, Kind::Queue, &["sqs"]),
+    b("Spark", 0xE25A1C, Some(include_str!("../../assets/brands/apachespark.svg")), Kind::Job, &["spark", "pyspark", "emr"]),
+    b("Flink", 0xE6526F, Some(include_str!("../../assets/brands/apacheflink.svg")), Kind::Job, &["flink"]),
+    b("dbt", 0xFF694B, None, Kind::Job, &["dbt"]),
+    b("Airflow", 0x017CEE, Some(include_str!("../../assets/brands/apacheairflow.svg")), Kind::Job, &["airflow", "composer", "mwaa"]),
+    b("Dagster", 0x7F56D9, None, Kind::Job, &["dagster"]),
+    b("Airbyte", 0x615EFF, Some(include_str!("../../assets/brands/airbyte.svg")), Kind::Job, &["airbyte"]),
+    b("Fivetran", 0x0073FF, None, Kind::Job, &["fivetran"]),
+    b("Debezium", 0x91D443, None, Kind::Job, &["debezium"]),
+    b("Databricks", 0xFF3621, Some(include_str!("../../assets/brands/databricks.svg")), Kind::Db, &["databricks"]),
+    b("Snowflake", 0x29B5E8, Some(include_str!("../../assets/brands/snowflake.svg")), Kind::Db, &["snowflake"]),
+    b("BigQuery", 0x669DF6, Some(include_str!("../../assets/brands/googlebigquery.svg")), Kind::Db, &["bigquery", "bq"]),
+    b("Redshift", 0x8C4FFF, None, Kind::Db, &["redshift"]),
+    b("ClickHouse", 0xFFCC01, Some(include_str!("../../assets/brands/clickhouse.svg")), Kind::Db, &["clickhouse"]),
+    b("DuckDB", 0xFFF000, Some(include_str!("../../assets/brands/duckdb.svg")), Kind::Db, &["duckdb"]),
+    b("PostgreSQL", 0x4169E1, Some(include_str!("../../assets/brands/postgresql.svg")), Kind::Db, &["postgres", "postgresql", "pg", "oltp"]),
+    b("MySQL", 0x4479A1, Some(include_str!("../../assets/brands/mysql.svg")), Kind::Db, &["mysql", "mariadb"]),
+    b("MongoDB", 0x47A248, Some(include_str!("../../assets/brands/mongodb.svg")), Kind::Db, &["mongo", "mongodb"]),
+    b("Elasticsearch", 0x00BFB3, Some(include_str!("../../assets/brands/elasticsearch.svg")), Kind::Db, &["elasticsearch", "elastic", "opensearch"]),
+    b("Redis", 0xFF4438, Some(include_str!("../../assets/brands/redis.svg")), Kind::Cache, &["redis", "valkey"]),
+    b("S3", 0x7AA116, None, Kind::Storage, &["s3", "minio"]),
+    b("GCS", 0x4285F4, Some(include_str!("../../assets/brands/googlecloudstorage.svg")), Kind::Storage, &["gcs"]),
+    b("Iceberg", 0x4E8EE9, None, Kind::Storage, &["iceberg"]),
+    b("Firebase", 0xFFCA28, Some(include_str!("../../assets/brands/firebase.svg")), Kind::External, &["firebase"]),
+    b("Superset", 0x20A6C9, Some(include_str!("../../assets/brands/apachesuperset.svg")), Kind::Ui, &["superset"]),
+    b("Looker", 0x4285F4, Some(include_str!("../../assets/brands/looker.svg")), Kind::Ui, &["looker"]),
+    b("Metabase", 0x509EE3, Some(include_str!("../../assets/brands/metabase.svg")), Kind::Ui, &["metabase"]),
+    b("Tableau", 0xE97627, None, Kind::Ui, &["tableau"]),
+    b("Power BI", 0xF2C811, None, Kind::Ui, &["powerbi"]),
+    b("Kubernetes", 0x326CE5, Some(include_str!("../../assets/brands/kubernetes.svg")), Kind::Service, &["kubernetes", "k8s", "gke", "eks"]),
+    b("Cloud Run", 0x4285F4, Some(include_str!("../../assets/brands/googlecloud.svg")), Kind::Service, &["cloudrun"]),
+    b("Lambda", 0xFF9900, None, Kind::Job, &["lambda"]),
+    b("Claude", 0xD97757, Some(include_str!("../../assets/brands/claude.svg")), Kind::Model, &["claude", "anthropic"]),
 ];
 
 #[derive(Clone, Debug)]
@@ -369,6 +371,8 @@ orders > kafka: JSON
         assert_eq!(brand("gold-dbt"), Some("dbt"));
         assert_eq!(brand("oltp"), Some("PostgreSQL"));
         assert_eq!(a.nodes[id("kafka")].kind, Kind::Queue);
+        assert!(a.nodes[id("kafka")].brand().unwrap().svg.unwrap().contains("<path d="));
+        assert!(a.nodes[id("bronze-s3")].brand().unwrap().svg.is_none());
         assert_eq!(a.nodes[id("bronze-s3")].label, "Bronze S3");
         assert_eq!(a.nodes[id("gold-dbt")].label, "Gold dbt");
         assert_eq!(a.nodes[id("api")].label, "API");

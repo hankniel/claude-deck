@@ -6,10 +6,12 @@ use super::flowview::{component_color, component_icon};
 use super::inspector::{Chip, Inspect, Section};
 use super::view::{Model, Reaction};
 use crate::widgets::hex;
-use claude_deck::canvas::arch::{Arch, Role};
+use claude_deck::canvas::arch::{Arch, Role, BRANDS};
 use claude_deck::canvas::layout::{self, Dir, LNode, Layout, Opts, Rect};
-use gtk::{cairo, gdk};
-use std::collections::HashSet;
+use gtk::prelude::*;
+use gtk::{cairo, gdk, gdk_pixbuf, gio, glib};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use std::time::Instant;
 
@@ -55,6 +57,39 @@ fn format_color(label: &str) -> Rgb {
 fn leading_number(v: &str) -> Option<f64> {
     let s: String = v.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
     s.parse().ok()
+}
+
+/// Pixel size a logo is rasterised at, then scaled to the tile (sharp up to ~4× zoom).
+const LOGO_PX: i32 = 72;
+
+thread_local! {
+    static LOGOS: RefCell<HashMap<(usize, bool), Option<gdk_pixbuf::Pixbuf>>> = RefCell::new(HashMap::new());
+}
+
+/// A brand's colour, darkened on light backgrounds when it is too pale to read there.
+fn brand_color(brand: usize, dark: bool) -> Rgb {
+    let c = hex(BRANDS[brand].color);
+    if !dark && draw::luminance(c) > 0.6 {
+        draw::mix(c, (0.0, 0.0, 0.0), 0.3)
+    } else {
+        c
+    }
+}
+
+/// A brand's logo in its colour, rasterised once per theme.
+fn logo(brand: usize, dark: bool) -> Option<gdk_pixbuf::Pixbuf> {
+    LOGOS.with(|c| {
+        c.borrow_mut()
+            .entry((brand, dark))
+            .or_insert_with(|| {
+                let (r, g, b) = brand_color(brand, dark);
+                let hexc = format!("#{:02x}{:02x}{:02x}", (r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
+                let svg = BRANDS[brand].svg?.replacen("<svg ", &format!("<svg fill=\"{hexc}\" "), 1);
+                let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(svg.into_bytes()));
+                gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, LOGO_PX, LOGO_PX, true, gio::Cancellable::NONE).ok()
+            })
+            .clone()
+    })
 }
 
 /// Point at t on the S-curve `draw::s_curve` draws from a to b.
@@ -104,18 +139,27 @@ impl ArchModel {
         self.lay.rects.get(i).copied().flatten().unwrap_or_default()
     }
 
-    fn color(&self, i: usize) -> Rgb {
+    fn color(&self, i: usize, dark: bool) -> Rgb {
         let n = &self.arch.nodes[i];
-        n.brand().map(|b| hex(b.color)).unwrap_or_else(|| component_color(n.kind))
+        n.brand.map(|b| brand_color(b, dark)).unwrap_or_else(|| component_color(n.kind))
     }
 
     /// "Kafka · Source": the product (or kind) and where it sits in the flow.
     fn subtitle(&self, i: usize) -> String {
         let n = &self.arch.nodes[i];
-        let what = n.brand().map(|b| b.name.to_string()).unwrap_or_else(|| {
+        let kind = || {
             let k = n.kind.name();
-            if k == "node" { String::new() } else { format!("{}{}", k[..1].to_uppercase(), &k[1..]) }
-        });
+            match k {
+                "node" => String::new(),
+                "ui" => "UI".into(),
+                _ => format!("{}{}", k[..1].to_uppercase(), &k[1..]),
+            }
+        };
+        // the product, unless the label already names it
+        let what = match n.brand() {
+            Some(b) if !n.label.to_lowercase().contains(&b.name.to_lowercase()) => b.name.to_string(),
+            _ => kind(),
+        };
         let role = self.arch.role(i).name();
         if what.is_empty() { role.to_string() } else { format!("{what} · {role}") }
     }
@@ -178,7 +222,7 @@ impl Model for ArchModel {
             let (p1, p2) = self.ports(e.from, e.to);
             let hot = lit.as_ref().is_some_and(|s| s.contains(&e.from) && s.contains(&e.to));
             let alpha = if lit.is_some() && !hot { 0.15 } else { 1.0 };
-            let c = self.color(e.from);
+            let c = self.color(e.from, t.dark);
             set(cr, if hot { t.blue } else { t.edge }, alpha * 0.9);
             cr.set_line_width(if hot { 2.0 } else { 1.4 });
             draw::s_curve(cr, p1, p2, 1.0, 1.0);
@@ -213,7 +257,7 @@ impl Model for ArchModel {
         for i in 0..n {
             let r = self.rect(i);
             let nd = &self.arch.nodes[i];
-            let kc = self.color(i);
+            let kc = self.color(i, t.dark);
             let selected = self.selected == Some(i);
             let hot = selected || self.hover == Some(i);
             cr.push_group();
@@ -234,10 +278,23 @@ impl Model for ArchModel {
             set(cr, kc, if t.dark { 0.22 } else { 0.14 });
             draw::rounded(cr, tx, ty, TILE, TILE, 7.0);
             let _ = cr.fill();
-            set(cr, kc, 1.0);
-            cr.set_line_width(1.5);
-            component_icon(cr, nd.kind, tx + TILE / 2.0, ty + TILE / 2.0, 14.0);
-            let _ = cr.stroke();
+            match nd.brand.and_then(|b| logo(b, t.dark)) {
+                Some(pb) => {
+                    let s = 17.0;
+                    let _ = cr.save();
+                    cr.translate(tx + (TILE - s) / 2.0, ty + (TILE - s) / 2.0);
+                    cr.scale(s / LOGO_PX as f64, s / LOGO_PX as f64);
+                    cr.set_source_pixbuf(&pb, 0.0, 0.0);
+                    let _ = cr.paint();
+                    let _ = cr.restore();
+                }
+                None => {
+                    set(cr, kc, 1.0);
+                    cr.set_line_width(1.5);
+                    component_icon(cr, nd.kind, tx + TILE / 2.0, ty + TILE / 2.0, 14.0);
+                    let _ = cr.stroke();
+                }
+            }
 
             let text_x = tx + TILE + 10.0;
             let text_w = r.right() - text_x - 12.0;
