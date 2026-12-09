@@ -1,6 +1,6 @@
 ---
 name: canvas
-description: TRIGGER when an answer needs a picture the terminal can't draw — a flow / architecture / DAG, data lineage (tables, notebooks, jobs, column-level), a database schema / ERD, review findings tied to file:line, row counts through a SQL refactor or pipeline, or a document to mark up — and when starting or progressing a multi-step objective on the board. Write it as a canvas screen that CC Deck renders natively, instead of ASCII art or a long structured wall of text. DO NOT TRIGGER for questions (use your input tool), shareable deliverables, or anything that fits in a few lines of prose.
+description: TRIGGER when an answer needs a picture the terminal can't draw — a system or data-platform architecture, a process flow / DAG, data lineage (tables, notebooks, jobs, column-level), a database schema / ERD, review findings tied to file:line, row counts through a SQL refactor or pipeline, or a document to mark up — and when starting or progressing a multi-step objective on the board. Write it as a canvas screen that CC Deck renders natively, instead of ASCII art or a long structured wall of text. DO NOT TRIGGER for questions (use your input tool), shareable deliverables, or anything that fits in a few lines of prose.
 ---
 
 # Canvas
@@ -17,9 +17,9 @@ Never draw one idea twice. After writing, say in one line what is on the canvas,
 
 | Screen | For | Format | Before writing, read |
 |---|---|---|---|
-| `.mmd` | a flow, architecture, DAG | Mermaid `flowchart` / `sequenceDiagram` | `ref/flow.md` (extensions: named flows, kinds, collapse) |
+| `.arch` | the architecture of a system or data platform: components (sources, queues, jobs, stores, BI) and what flows between them | `a, b > c: JSON`, `id: Label {rate: 45MB/s}` | `ref/arch.md` |
+| `.mmd` | a process flow, request path, DAG, code-level structure | Mermaid `flowchart` / `sequenceDiagram` | `ref/flow.md` (extensions: named flows, kinds, collapse) |
 | `.lineage` | data lineage: tables, notebooks, jobs, columns | `a, b > job > c`, `t.col < s.col` | `ref/lineage.md` |
-| `.arch` | a system / data-platform architecture as component cards | `a, b > c: JSON`, `id: Label {rate: 45MB/s}` | `ref/arch.md` |
 | `.dbml` | a database schema / ERD | DBML (dbdiagram.io) | `ref/dbml.md` |
 | `.rv` / `.rows` | findings to keep or skip / row counts through a refactor | `key: file:line \| sev \| what \| fix` | `ref/review.md` |
 | `.doc` / `.open` / `.atlas` | a Markdown file to comment on / a file to show / a codebase map | one absolute path | — |

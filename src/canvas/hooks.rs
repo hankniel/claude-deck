@@ -43,17 +43,26 @@ pub fn session_start(input: &Value) -> Result<Option<String>> {
             m.cwd = cwd;
         }
     })?;
-    let where_ = if std::env::var_os("CC_DECK_TAB").is_some() { "shown in CC Deck's Canvas" } else { "open CC Deck → Canvas to see them" };
-    Ok(Some(context(
-        "SessionStart",
-        &format!(
-            "canvas ready ({where_}) — session dir {}; write screens to {}/content/{}",
-            dir.display(),
-            dir.display(),
-            objective_line(&dir)
-        ),
-    )))
+    let in_deck = std::env::var_os("CC_DECK_TAB").is_some();
+    let where_ = if in_deck { "shown in CC Deck's Canvas" } else { "open CC Deck → Canvas to see them" };
+    let mut text = format!("canvas ready ({where_}) — session dir {}; write screens to {}/content/{}", dir.display(), dir.display(), objective_line(&dir));
+    if in_deck {
+        text.push_str(DECK_BRIEF);
+    }
+    Ok(Some(context("SessionStart", &text)))
 }
+
+/// What a session running inside CC Deck should know without loading the canvas skill.
+const DECK_BRIEF: &str = "\nYou run in CC Deck: the user sees the canvas beside this terminal. A screen is a small file; \
+pick by shape — system/data-platform architecture .arch, process flow or DAG .mmd, table/column lineage .lineage, \
+DB schema .dbml, review findings .rv — and load the canvas skill for its syntax. \
+`<screen>: …` lines in a prompt are the user's edits on the canvas: re-read that file before rewriting it. \
+atlas_* tools answer who calls what in this codebase.";
+
+/// The nudge for a prompt that asks for a picture: which screen fits which shape.
+const NUDGE: &str = "canvas: if this answer has a shape, draw ONE screen in {dir}/content/ — architecture of a system or \
+data platform .arch, process flow or DAG .mmd, table/column lineage .lineage, DB schema .dbml (load the canvas skill \
+for the syntax; small, short labels) — then 2–4 sentences of prose. Ask the user with your input tool, not a screen.";
 
 fn is_visual(prompt: &str) -> bool {
     let p = prompt.to_lowercase();
@@ -85,10 +94,7 @@ pub fn prompt_submit(input: &Value) -> Result<Option<String>> {
         write_meta(&dir, |m| m.title = t)?;
     }
     let nudge = if is_visual(&prompt) {
-        format!(
-            "canvas: if this answer has a shape, draw ONE screen in {}/content/ (.mmd flow, .lineage, .dbml — small, short labels), then 2–4 sentences of prose. Ask the user with your input tool, not a screen.",
-            dir.display()
-        )
+        NUDGE.replace("{dir}", &dir.display().to_string())
     } else {
         String::new()
     };
