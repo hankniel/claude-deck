@@ -167,7 +167,7 @@ impl Session {
     }
 }
 
-fn mtime_ms(p: &Path) -> i64 {
+pub fn mtime_ms(p: &Path) -> i64 {
     std::fs::metadata(p)
         .and_then(|m| m.modified())
         .ok()

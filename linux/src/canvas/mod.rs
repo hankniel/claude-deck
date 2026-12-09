@@ -540,10 +540,17 @@ impl CanvasPage {
             }
             Some(Kind::Arch) => {
                 let a = arch::parse(&text);
-                if a.nodes.is_empty() {
+                if a.nodes.is_empty() && !a.errors.is_empty() {
                     screens::source(&text, &format!("No components found. {}", a.errors.join("; ")), None)
                 } else {
-                    arch_widget(a, on_open)
+                    let editor = archview::Editor {
+                        path: path.clone(),
+                        pos: store::sidecar(&s.dir, name, "pos"),
+                        dir: s.dir.clone(),
+                        name: name.to_string(),
+                        saved: self.saved_fn(&s.meta.id, name, path.clone()),
+                    };
+                    arch_widget(text.clone(), a.title, editor, on_open)
                 }
             }
             Some(Kind::Erd) => {
@@ -619,6 +626,21 @@ impl CanvasPage {
             widget: holder.upcast(),
             focus,
         });
+    }
+
+    /// After a view wrote its own screen file: remember the new time, so the change isn't
+    /// taken for the agent's (no reload, no "agent updated" banner).
+    fn saved_fn(&self, sid: &str, name: &str, path: PathBuf) -> Rc<dyn Fn()> {
+        let me = self.me.borrow().clone();
+        let (sid, name) = (sid.to_string(), name.to_string());
+        Rc::new(move || {
+            let Some(me) = me.upgrade() else { return };
+            let m = store::mtime_ms(&path);
+            if let Some(o) = me.open.borrow_mut().iter_mut().find(|o| o.sid == sid && o.name == name) {
+                o.mtime = m;
+            }
+            me.seen.borrow_mut().insert(format!("{sid}/{name}"), m);
+        })
     }
 
     fn reload(&self, sid: &str, name: &str) {
@@ -928,13 +950,32 @@ fn lineage_widget(l: lineage::Lineage, on_open: screens::OpenFn) -> gtk::Widget 
     d.widget()
 }
 
-fn arch_widget(a: arch::Arch, on_open: screens::OpenFn) -> gtk::Widget {
-    let title = a.title.clone();
-    let d = Diagram::new(archview::ArchModel::new(a), on_open);
+fn arch_widget(text: String, title: String, editor: archview::Editor, on_open: screens::OpenFn) -> gtk::Widget {
+    let d = Diagram::new(archview::ArchModel::new(text, Some(editor)), on_open);
     d.set_fit(0.5, None);
     if !title.is_empty() {
         d.tools.append(&label(&title, &["heading", "osd-title"]));
     }
+    let add = gtk::Button::with_label("+ Component");
+    add.set_tooltip_text(Some("Add a component: id: Label {key: value, …}"));
+    add.add_css_class("osd-tools");
+    let dd = Rc::downgrade(&d);
+    add.connect_clicked(move |_| {
+        if let Some(d) = dd.upgrade() {
+            d.ask_text("Add a component  ·  id: Label {key: value, …}", "", "new:");
+        }
+    });
+    d.tools.append(&add);
+    let reset = tool_button("view-refresh-symbolic", "Reset layout");
+    reset.add_css_class("osd-tools");
+    let dd = Rc::downgrade(&d);
+    reset.connect_clicked(move |_| {
+        if let Some(d) = dd.upgrade() {
+            let r = d.model.borrow_mut().act("reset");
+            d.react(r);
+        }
+    });
+    d.tools.append(&reset);
     let b = gtk::ToggleButton::with_label("Flow");
     b.set_active(true);
     b.set_tooltip_text(Some("Show data moving along the links"));
@@ -947,7 +988,7 @@ fn arch_widget(a: arch::Arch, on_open: screens::OpenFn) -> gtk::Widget {
         }
     });
     d.tools.append(&b);
-    let hint = label("Click a component to trace what feeds it and what it feeds · Esc clears", &["caption", "dim-label"]);
+    let hint = label("Click to trace · drag a card to move it · drag from its right port to link · double-click to edit · Delete removes", &["caption", "dim-label"]);
     hint.set_valign(gtk::Align::End);
     hint.set_halign(gtk::Align::Start);
     hint.set_margin_start(14);

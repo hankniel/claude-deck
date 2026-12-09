@@ -111,7 +111,7 @@ board edits) go back to the agent with its next prompt.
 |---|---|---|
 | `.mmd` | interactive flowchart: collapsible groups, click-to-trace, search, links to files | Mermaid flowchart |
 | `.lineage` | data lineage like Databricks Unity Catalog: entity cards, columns, column-level tracing | `a, b > c > d`, `t.col < s.col` |
-| `.arch` | architecture as component cards: product-coloured icons, roles, facts, format badges, data flowing on the links, zones | `a, b > c: JSON`, `id: Label {rate: 45MB/s}` |
+| `.arch` | architecture as component cards: product logos, roles, facts, format badges, data flowing on the links, zones; editable on the canvas (move, link, add, edit, delete), changes written back and reported to the agent | `a, b > c: JSON`, `id: Label {rate: 45MB/s}` |
 | `.dbml` | database diagram like dbdiagram.io: draggable tables, crow's-foot relations, groups, enums | DBML |
 | `.rv` | review findings to keep or skip | `key: file:line \| sev \| what \| fix` |
 | `.rows` | row counts through a pipeline | `step \| rows_in \| rows_out \| cols` |

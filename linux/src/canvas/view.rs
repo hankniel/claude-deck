@@ -18,6 +18,8 @@ pub enum Reaction {
     Ask(String),
     /// The content changed a lot (another zoom level): fit it to the view again.
     Refit,
+    /// Ask for a line of text (title, initial text), then run the action with the text appended.
+    Input(String, String, String),
 }
 
 /// Prefix of an `on_open` call that is really an Ask (keeps `Diagram::new`'s signature).
@@ -281,12 +283,15 @@ impl<M: Model> Diagram<M> {
         let keys = gtk::EventControllerKey::new();
         let me = Rc::downgrade(&d);
         keys.connect_key_pressed(move |_, key, _, _| {
-            if key == gdk::Key::Escape {
-                if let Some(me) = me.upgrade() {
-                    let r = me.model.borrow_mut().act("clear");
-                    me.react(r);
-                    return glib::Propagation::Stop;
-                }
+            let action = match key {
+                gdk::Key::Escape => "clear",
+                gdk::Key::Delete => "delete",
+                _ => return glib::Propagation::Proceed,
+            };
+            if let Some(me) = me.upgrade() {
+                let r = me.model.borrow_mut().act(action);
+                me.react(r);
+                return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
         });
@@ -636,8 +641,36 @@ impl<M: Model> Diagram<M> {
             }
             Reaction::Ask(text) => (self.on_open)(format!("{ASK}{text}"), None),
             Reaction::Refit => self.fit(),
+            Reaction::Input(title, initial, action) => self.ask_text(&title, &initial, &action),
         }
         self.refresh_panel();
+    }
+
+    /// A dialog with one text field; on Enter or Apply the model runs `action` + the text.
+    pub fn ask_text(self: &Rc<Self>, title: &str, initial: &str, action: &str) {
+        use adw::prelude::*;
+        let alert = adw::AlertDialog::new(Some(title), None);
+        let entry = gtk::Entry::new();
+        entry.set_text(initial);
+        entry.set_width_chars(44);
+        entry.set_activates_default(true);
+        alert.set_extra_child(Some(&entry));
+        alert.add_response("cancel", "Cancel");
+        alert.add_response("apply", "Apply");
+        alert.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
+        alert.set_default_response(Some("apply"));
+        alert.set_close_response("cancel");
+        let me = Rc::downgrade(self);
+        let action = action.to_string();
+        alert.connect_response(None, move |_, r| {
+            let Some(me) = me.upgrade() else { return };
+            if r == "apply" {
+                let a = format!("{action}{}", entry.text());
+                let r = me.model.borrow_mut().act(&a);
+                me.react(r);
+            }
+        });
+        alert.present(Some(&self.area));
     }
 
     /// Hand the agent's latest tool use to the model (live highlights).
