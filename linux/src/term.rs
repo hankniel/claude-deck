@@ -250,6 +250,11 @@ impl Tab {
                 tab.term.feed_child(b"\x1b\r");
                 return glib::Propagation::Stop;
             }
+            // VTE turns Alt+V into ESC v before the window accelerator can see it.
+            if (key == gdk::Key::v || key == gdk::Key::V) && mods == gdk::ModifierType::ALT_MASK {
+                let _ = tab.term.activate_action("win.paste", None);
+                return glib::Propagation::Stop;
+            }
             // Zoom only here, so Ctrl +/- elsewhere (canvas, files) is left to that view.
             if mods.contains(gdk::ModifierType::CONTROL_MASK) && !mods.contains(gdk::ModifierType::ALT_MASK) {
                 let action = match key {
