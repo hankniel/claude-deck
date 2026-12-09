@@ -55,6 +55,8 @@ pub fn session_dir(id: &str) -> Result<PathBuf> {
 pub enum Kind {
     Flow,
     Lineage,
+    /// Architecture cards with data flowing on the links.
+    Arch,
     Erd,
     Review,
     Rows,
@@ -73,6 +75,7 @@ impl Kind {
         Some(match ext {
             "mmd" => Kind::Flow,
             "lineage" => Kind::Lineage,
+            "arch" => Kind::Arch,
             "dbml" => Kind::Erd,
             "rv" => Kind::Review,
             "rows" => Kind::Rows,
@@ -90,6 +93,7 @@ impl Kind {
         match self {
             Kind::Flow => "network-workgroup-symbolic",
             Kind::Lineage => "view-continuous-symbolic",
+            Kind::Arch => "network-server-symbolic",
             Kind::Erd => "x-office-spreadsheet-symbolic",
             Kind::Review => "emblem-ok-symbolic",
             Kind::Rows => "view-list-ordered-symbolic",

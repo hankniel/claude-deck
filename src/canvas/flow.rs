@@ -156,7 +156,7 @@ impl Kind {
         }
     }
 
-    fn from_name(s: &str) -> Option<Kind> {
+    pub(crate) fn from_name(s: &str) -> Option<Kind> {
         Some(match s.to_ascii_lowercase().as_str() {
             "service" | "svc" => Kind::Service,
             "gateway" | "api" => Kind::Gateway,

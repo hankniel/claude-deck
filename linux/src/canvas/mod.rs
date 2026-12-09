@@ -2,6 +2,7 @@
 //! native views of each screen (flowcharts, lineage, ERDs, reviews, row counts, documents,
 //! files, git changes), which open as workbench tabs through `on_show`.
 
+pub mod archview;
 pub mod atlasview;
 pub mod board;
 pub mod draw;
@@ -20,7 +21,7 @@ use view::Model as _;
 use view::Reaction;
 use adw::prelude::*;
 use claude_deck::canvas::store::{self, Kind, Session};
-use claude_deck::canvas::{dbml, flow, lineage, sequence};
+use claude_deck::canvas::{arch, dbml, flow, lineage, sequence};
 use gtk::gio;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -537,6 +538,14 @@ impl CanvasPage {
                     lineage_widget(l, on_open)
                 }
             }
+            Some(Kind::Arch) => {
+                let a = arch::parse(&text);
+                if a.nodes.is_empty() {
+                    screens::source(&text, &format!("No components found. {}", a.errors.join("; ")), None)
+                } else {
+                    arch_widget(a, on_open)
+                }
+            }
             Some(Kind::Erd) => {
                 let e = dbml::parse(&text);
                 if e.tables.is_empty() {
@@ -909,6 +918,36 @@ fn lineage_widget(l: lineage::Lineage, on_open: screens::OpenFn) -> gtk::Widget 
         d.tools.append(&b);
     }
     let hint = label("Click an entity for its upstream, downstream and impact · click a column to trace it · Esc clears", &["caption", "dim-label"]);
+    hint.set_valign(gtk::Align::End);
+    hint.set_halign(gtk::Align::Start);
+    hint.set_margin_start(14);
+    hint.set_margin_bottom(18);
+    d.root.add_overlay(&hint);
+    snapshot_act(&d);
+    keep(&d.root, d.clone());
+    d.widget()
+}
+
+fn arch_widget(a: arch::Arch, on_open: screens::OpenFn) -> gtk::Widget {
+    let title = a.title.clone();
+    let d = Diagram::new(archview::ArchModel::new(a), on_open);
+    d.set_fit(0.5, None);
+    if !title.is_empty() {
+        d.tools.append(&label(&title, &["heading", "osd-title"]));
+    }
+    let b = gtk::ToggleButton::with_label("Flow");
+    b.set_active(true);
+    b.set_tooltip_text(Some("Show data moving along the links"));
+    b.add_css_class("osd-tools");
+    let dd = Rc::downgrade(&d);
+    b.connect_toggled(move |_| {
+        if let Some(d) = dd.upgrade() {
+            let r = d.model.borrow_mut().act("flow");
+            d.react(r);
+        }
+    });
+    d.tools.append(&b);
+    let hint = label("Click a component to trace what feeds it and what it feeds · Esc clears", &["caption", "dim-label"]);
     hint.set_valign(gtk::Align::End);
     hint.set_halign(gtk::Align::Start);
     hint.set_margin_start(14);

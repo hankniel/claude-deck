@@ -2,7 +2,7 @@
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
-use claude_deck::canvas::{dbml, flow, git, hooks, jira, lineage, objectives, plan, scene, screens, sequence, store};
+use claude_deck::canvas::{arch, dbml, flow, git, hooks, jira, lineage, objectives, plan, scene, screens, sequence, store};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -252,6 +252,13 @@ fn check(file: &Path) -> Result<()> {
             println!("lineage: {} nodes, {} edges, {} column links", l.nodes.len(), l.edges.len(), l.col_edges.len());
             if !l.errors.is_empty() {
                 bail!("{}", l.errors.join("\n"));
+            }
+        }
+        Some(store::Kind::Arch) => {
+            let a = arch::parse(&text);
+            println!("arch: {} components, {} links, {} zones", a.nodes.len(), a.edges.len(), a.zones.len());
+            if !a.errors.is_empty() {
+                bail!("{}", a.errors.join("\n"));
             }
         }
         Some(store::Kind::Erd) => {

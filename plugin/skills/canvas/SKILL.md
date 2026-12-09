@@ -19,6 +19,7 @@ Never draw one idea twice. After writing, say in one line what is on the canvas,
 |---|---|---|---|
 | `.mmd` | a flow, architecture, DAG | Mermaid `flowchart` / `sequenceDiagram` | `ref/flow.md` (extensions: named flows, kinds, collapse) |
 | `.lineage` | data lineage: tables, notebooks, jobs, columns | `a, b > job > c`, `t.col < s.col` | `ref/lineage.md` |
+| `.arch` | a system / data-platform architecture as component cards | `a, b > c: JSON`, `id: Label {rate: 45MB/s}` | `ref/arch.md` |
 | `.dbml` | a database schema / ERD | DBML (dbdiagram.io) | `ref/dbml.md` |
 | `.rv` / `.rows` | findings to keep or skip / row counts through a refactor | `key: file:line \| sev \| what \| fix` | `ref/review.md` |
 | `.doc` / `.open` / `.atlas` | a Markdown file to comment on / a file to show / a codebase map | one absolute path | — |

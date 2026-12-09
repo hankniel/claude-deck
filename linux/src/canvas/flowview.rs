@@ -157,7 +157,7 @@ fn mini_shape(cr: &cairo::Context, shape: Shape, cx: f64, cy: f64, s: f64) {
 }
 
 /// Tile colour of an architecture kind.
-fn component_color(k: Kind) -> draw::Rgb {
+pub(super) fn component_color(k: Kind) -> draw::Rgb {
     crate::widgets::hex(match k {
         Kind::Generic => 0x6E8FB5,
         Kind::Service => 0x2A9D8F,
@@ -175,7 +175,7 @@ fn component_color(k: Kind) -> draw::Rgb {
 }
 
 /// A small line icon for an architecture kind, centred on (cx, cy), about s wide. Strokes.
-fn component_icon(cr: &cairo::Context, k: Kind, cx: f64, cy: f64, s: f64) {
+pub(super) fn component_icon(cr: &cairo::Context, k: Kind, cx: f64, cy: f64, s: f64) {
     let h = s / 2.0;
     match k {
         Kind::Service | Kind::Generic => mini_shape(cr, Shape::Hexagon, cx, cy, s),

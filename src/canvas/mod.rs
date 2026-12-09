@@ -2,6 +2,7 @@
 //! row counts, documents), an objectives board, and the hooks that connect them to the agent.
 //! Pure data and layout; the desktop apps draw it.
 
+pub mod arch;
 pub mod dbml;
 pub mod flow;
 pub mod git;
