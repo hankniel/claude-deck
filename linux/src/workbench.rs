@@ -91,6 +91,14 @@ impl Item {
     }
 }
 
+/// Where the gesture's current event is, in its window's coordinates.
+fn pointer_in_window(gest: &gtk::GestureDrag) -> Option<(f64, f64)> {
+    let (x, y) = gest.current_event()?.position()?;
+    let native = gest.widget()?.native()?;
+    let (tx, ty) = native.surface_transform();
+    Some((x - tx, y - ty))
+}
+
 /// A tab being dragged along its own strip, browser-style.
 struct Reorder {
     key: String,
@@ -1402,9 +1410,14 @@ impl Workbench {
     fn add_tab_drag(self: &Rc<Self>, it: &Rc<Item>) {
         let g = gtk::GestureDrag::new();
         g.set_button(gdk::BUTTON_PRIMARY);
+        // The tab moves under the pointer while dragged, so the gesture's own (tab-relative)
+        // offsets feed back on themselves: measure the pointer in window coordinates instead.
+        let start = Rc::new(Cell::new((0.0, 0.0)));
         let me = Rc::downgrade(self);
         let key = it.key.clone();
-        g.connect_drag_begin(move |_, _, _| {
+        let s0 = start.clone();
+        g.connect_drag_begin(move |gest, _, _| {
+            s0.set(pointer_in_window(gest).unwrap_or((0.0, 0.0)));
             if let Some(w) = me.upgrade() {
                 let group = w.group_of(&key).unwrap_or(EDITOR);
                 *w.reorder.borrow_mut() =
@@ -1414,6 +1427,10 @@ impl Workbench {
         let me = Rc::downgrade(self);
         g.connect_drag_update(move |gest, dx, dy| {
             if let Some(w) = me.upgrade() {
+                let (dx, dy) = match pointer_in_window(gest) {
+                    Some((x, y)) => (x - start.get().0, y - start.get().1),
+                    None => (dx, dy),
+                };
                 w.reorder_update(gest, dx, dy);
             }
         });
